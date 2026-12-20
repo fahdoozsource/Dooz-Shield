@@ -1,0 +1,111 @@
+package com.dooz.shield.common
+
+enum class AgentId {
+    MANAGER,
+    KASHEF,
+    DER3,
+    SAQR,
+    PURIFIER,
+    BAHETH,
+}
+
+enum class EventType {
+    BASELINE,
+    PACKAGE_CHANGED,
+    FILE_SCAN,
+    DOWNLOAD_STARTED,
+    LINK_CLICKED,
+    PERMISSION_ACCESSED,
+    DELTA_REFRESH,
+    PURIFIER_ESCALATION,
+    SCREEN_OFF,
+}
+
+enum class LifecycleState {
+    SLEEPING,
+    WAKING,
+    ACTIVE,
+    REPORTING,
+}
+
+enum class Verdict {
+    SAFE,
+    SUSPICIOUS,
+    MALICIOUS,
+    CLEAN,
+    REMEDIATED,
+    DEFERRED,
+    ERROR,
+}
+
+enum class Severity {
+    INFO,
+    LOW,
+    MEDIUM,
+    HIGH,
+    CRITICAL,
+}
+
+enum class PolicyFlag {
+    QUARANTINED,
+    THROTTLED,
+}
+
+data class ShieldEvent(
+    val type: EventType,
+    val source: String,
+    val dedupKey: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val payload: Map<String, String> = emptyMap(),
+) {
+    init {
+        require(dedupKey.isNotBlank()) { "A deduplication key is required" }
+    }
+}
+
+data class AgentReport(
+    val agentId: AgentId,
+    val verdict: Verdict = Verdict.SAFE,
+    val severity: Severity = Severity.INFO,
+    val action: String = "NONE",
+    val confidence: Float = 0f,
+    val evidence: List<String> = emptyList(),
+    val policyFlags: Set<PolicyFlag> = emptySet(),
+) {
+    init {
+        require(confidence in 0f..1f) { "Confidence must be between zero and one" }
+    }
+}
+
+data class TimelineEntry(
+    val id: Long = 0L,
+    val eventId: String,
+    val eventType: EventType,
+    val agentId: AgentId,
+    val verdict: Verdict,
+    val severity: Severity = Severity.INFO,
+    val action: String,
+    val durationMs: Long,
+    val timestampMs: Long,
+    val source: String,
+    val evidence: List<String> = emptyList(),
+)
+
+data class ManagerDebugState(
+    val wakeCount: Int = 0,
+    val activeTimeMs: Long = 0L,
+    val lastWakeAtMs: Long = 0L,
+    val screenOffCount: Int = 0,
+)
+
+interface Agent {
+    val id: AgentId
+    val handles: Set<EventType>
+    suspend fun process(event: ShieldEvent): AgentReport
+}
+
+interface TimelineSink {
+    suspend fun append(entry: TimelineEntry)
+    suspend fun recent(limit: Int = 200): List<TimelineEntry>
+    suspend fun flush() = Unit
+}
