@@ -482,7 +482,8 @@ private fun permissionLabel(permission: String): String = when (permission) {
 
 @Composable
 private fun evidenceLabel(code: String): String = when (code) {
-    "URL_SYNTAX_ONLY", "LINK_REPUTATION_NOT_CHECKED" -> stringResource(R.string.evidence_url_syntax_only)
+    "URL_SYNTAX_ONLY" -> stringResource(R.string.evidence_url_syntax_only)
+    "LINK_REPUTATION_NOT_CHECKED" -> stringResource(R.string.evidence_link_reputation_not_checked)
     "INVALID_LINK_SYNTAX" -> stringResource(R.string.evidence_invalid_link_syntax)
     "LOCAL_DOMAIN_DENYLIST_MATCH" -> stringResource(R.string.evidence_local_domain_denylist_match)
     "APK_STRUCTURE_CHECK_ONLY" -> stringResource(R.string.evidence_apk_structure_only)

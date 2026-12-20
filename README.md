@@ -14,15 +14,15 @@ Build with JDK 17 and Android SDK 35:
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/`. The Android CI job also uploads it as the `dooz-shield-debug-apk` artifact. An APK is not considered delivered until the build and artifact inspection succeed; see `STATUS.md` for the current result.
+The debug APK is written to `app/build/outputs/apk/debug/`. The Android CI job also uploads it as the `dooz-shield-debug-apk` artifact. A CI artifact is a build result, not a verified public download link; see `STATUS.md` for the current validation and delivery status.
 
 The main Android screen is intentionally simple and Arabic-first:
 
 - **Check a link** examines URL syntax and an optional local denylist without opening the destination. A valid-looking link is not labelled safe because its reputation was not tested.
 - **Check an APK** uses Android's document picker to read a user-selected file locally. It calculates a SHA-256 digest and checks basic ZIP/APK structure without executing the file or requesting broad storage access. Unknown files produce a limited result, not a safety guarantee.
-- **Review app permissions** lists sensitive permissions in apps visible to Android and opens the system settings for review. Package visibility depends on the device and Android version; this is not a complete installed-app audit.
+- **Review app permissions** lists sensitive requested permissions in apps visible to Android and opens the system settings for review. Requested permissions are not necessarily granted permissions. Package visibility depends on the device and Android version; this is not a complete installed-app audit.
 
-The guided demo, internal agent cards, battery metrics, and raw hash/fingerprint details are no longer part of the main screen. Purifier compares only supplied signature evidence for Dooz Shield itself. Missing evidence produces `DEFERRED`, not a safety claim. Automatic virus blocking, cross-app remediation, network interception, and a real threat-intelligence feed remain outside this phase.
+The guided demo, internal agent cards, battery metrics, and raw hash/fingerprint details are no longer part of the main screen. Purifier compares only explicitly supplied signature evidence. Missing evidence produces `DEFERRED`, not a safety claim. Automatic virus blocking, cross-app remediation, network interception, and a real threat-intelligence feed remain outside this phase.
 
 ## Reference quick start
 
