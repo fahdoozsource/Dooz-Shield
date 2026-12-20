@@ -17,9 +17,9 @@ This is not yet a production-readiness claim. No protection guarantee is made. A
 - Native JVM source compilation of the platform-independent event bus, Manager, agents, and rule-pack verifier passed with JDK 17 and Kotlin compiler.
 - Native JVM smoke checks passed for deduplication, event routing, screen-off sleep, URL checks, and RSA rule-pack verification.
 - Android XML resources were parsed locally; English, Arabic, and Egyptian Arabic resource key sets were checked for parity.
-- GitHub Actions CI run [50593069779](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50593069779) passed both `verify` and `android` jobs on commit `0b4d14d`.
+- GitHub Actions CI run [50593601486](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50593601486) passed both `verify` and `android` jobs on commit `469b6ee`.
 - Android CI ran `testDebugUnitTest` successfully: 12 JVM tests, with no test failures or errors. `assembleDebug` and `assembleDebugAndroidTest` also succeeded, including Kotlin/Compose, Hilt, Room, and instrumentation-test compilation.
-- The CI debug APK passed archive-integrity and `aapt` inspection. APK size: 10,990,123 bytes. SHA-256: `8ad1de487d3660b584bccfda0ec9cb3acd159fdbcae8fcf04711184859e2a04b`. CI artifact ID: `17351993443` (`dooz-shield-debug-apk`).
+- The CI debug APK passed archive-integrity and `aapt` inspection. APK size: 10,990,123 bytes. SHA-256: `e3da32a3866b1214d7b0c22c90e61d95c53fd43808e1b423a03c0197de153b04`. CI artifact ID: `17352504018` (`dooz-shield-debug-apk`).
 - GitHub Actions emulator run [50593069781](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50593069781) passed on commit `0b4d14d` using API 35 emulator `sdk_gphone64_x86_64`.
 - The emulator installed the debug and instrumentation APKs, launched `MainActivity`, and passed 3 instrumentation tests: activity launch, English/Arabic activity locale and layout-direction configuration with localized resources, and BaselineStore persistence. Device-test artifact ID: `17352353659` (`dooz-shield-device-test-results`).
 - The APK installed by that emulator run was 10,990,123 bytes with SHA-256 `d96639ac63fc344e71061b1a6b7c8875cc24e092cd933d742a7a516cca0c16d1`. The CI and emulator runs build separate debug artifacts; each hash above identifies its linked run, and rebuilding can produce a different debug hash.
