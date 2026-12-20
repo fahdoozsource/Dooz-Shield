@@ -68,9 +68,8 @@ jobs:
         shell: bash
         run: |
           if [[ -f build.log ]]; then
-            grep -E -C 2 '(^e: |error:|FAILED|What went wrong|Caused by:|Execution failed)' build.log | head -n 100 | \
-              sed 's/%/%25/g; s/\r/%0D/g' | \
-              while IFS= read -r line; do printf '::error::%s\n' "$line"; done
+            grep -E -C 4 'Could not|No matching|not found|Failed|error:|Exception|FAILED' build.log > filtered.log || true
+            head -c 24000 filtered.log | base64 -w0 | fold -w 3000 | awk '{printf "::error::DOOZLOG:%d:%s\n", NR - 1, $0}'
           else
             echo "::error::Android build log is missing"
           fi
