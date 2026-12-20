@@ -70,7 +70,7 @@ object AppModule {
     @Singleton
     fun provideManager(
         bus: EventBus,
-        agents: Set<Agent>,
+        agents: Set<@JvmSuppressWildcards Agent>,
         timelineSink: TimelineSink,
         @ApplicationScope scope: CoroutineScope,
     ): Manager = Manager(bus, agents.associateBy { it.id }, timelineSink, scope)
