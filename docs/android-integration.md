@@ -23,3 +23,7 @@ Baheth accepts a signed, data-only envelope containing a version and payload siz
 ## Required device tests
 
 Before release, test real devices for Arabic RTL and English LTR, locale changes, permission revocation, offline behavior, battery/thermal throttling, signature rejection, and screen-off wake behavior. The web UI is a prototype and is not a substitute for an Android APK.
+
+## Device validation workflow
+
+`.github/workflows/android-device.yml` provides an API 35 x86_64 emulator smoke test. It builds the debug and instrumentation APKs, installs them, launches `MainActivity`, and runs `connectedDebugAndroidTest`. The workflow runs for changes to the device tests/build configuration and can also be dispatched manually after it reaches the default branch. Its current smoke coverage is activity launch, English/Arabic activity locale and layout-direction configuration, and local BaselineStore persistence. Emulator success does not replace physical-device rendering, permission, battery, thermal, offline, or screen-off validation.

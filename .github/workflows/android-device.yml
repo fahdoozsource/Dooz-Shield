@@ -79,6 +79,9 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee device-step.log) 2>&1
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          echo "::notice::DOOZ_DEVICE_APK_SHA256=$(sha256sum "$apk" | awk '{print $1}')"
+          echo "::notice::DOOZ_DEVICE_APK_BYTES=$(stat -c %s "$apk")"
           "$ANDROID_HOME/emulator/emulator" -avd dooz-device-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -partition-size 4096 > emulator.log 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
@@ -155,12 +158,12 @@ jobs:
             tail -n 200 build.log
           fi
           if [[ -f device-step.log ]]; then
-            echo '--- Device step diagnostics ---'
-            tail -c 24000 device-step.log | base64 -w0 | fold -w 3000 | awk '{printf "::error::DOOZSTEP:%d:%s\n", NR - 1, $0}'
+            echo '--- Device step log (last 200 lines) ---'
+            tail -n 200 device-step.log
           fi
           if [[ -f emulator.log ]]; then
-            echo '--- Emulator log diagnostics ---'
-            tail -c 24000 emulator.log | base64 -w0 | fold -w 3000 | awk '{printf "::error::DOOZEMULATOR:%d:%s\n", NR - 1, $0}'
+            echo '--- Emulator log (last 100 lines) ---'
+            tail -n 100 emulator.log
           fi
       - name: Upload device test results
         if: always()
