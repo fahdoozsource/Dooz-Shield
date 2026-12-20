@@ -62,8 +62,10 @@ class ApkInspectorTest {
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("classes.dex"))
                 zip.write(
-                    "Landroid/accessibilityservice/AccessibilityService; " +
-                        "Ljava/lang/Runtime;->exec".toByteArray(),
+                    (
+                        "Landroid/accessibilityservice/AccessibilityService; " +
+                            "Ljava/lang/Runtime;->exec"
+                        ).toByteArray(),
                 )
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("META-INF/CERT.SF"))
