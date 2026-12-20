@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,9 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -34,11 +35,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -129,8 +130,13 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                     appScan = appScan,
                     busy = busy,
                     onScan = viewModel::refreshAppRisks,
-                    onOpenSettings = viewModel::openAppSettings,
                 )
+            }
+            val scan = appScan
+            if (scan != null && scan.error == null && scan.risks.isNotEmpty()) {
+                items(scan.risks, key = { it.packageName }) { risk ->
+                    AppRiskItemCard(risk, viewModel::openAppSettings)
+                }
             }
             item { LimitationsCard() }
         }
@@ -270,7 +276,6 @@ private fun PermissionsCard(
     appScan: com.dooz.shield.common.AppPermissionScan?,
     busy: Boolean,
     onScan: () -> Unit,
-    onOpenSettings: (String) -> Unit,
 ) {
     SectionCard(
         title = stringResource(R.string.action_permissions_title),
@@ -312,13 +317,15 @@ private fun PermissionsCard(
                     )
                 } else {
                     Text(
+                        stringResource(R.string.permissions_requested_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
                         stringResource(R.string.permissions_visibility_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    scan.risks.forEach { risk ->
-                        AppRiskItemCard(risk, onOpenSettings)
-                    }
                 }
             }
         }
@@ -354,11 +361,6 @@ private fun AppRiskItemCard(
                 stringResource(R.string.permission_review_count, reviews.size),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                stringResource(R.string.permissions_requested_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             reviews.forEach { review -> PermissionReviewRow(review) }
             if (risk.otherPermissions.isNotEmpty()) {
@@ -423,11 +425,15 @@ private fun PermissionReviewRow(review: PermissionReview) {
             fontWeight = FontWeight.SemiBold,
             color = permissionAssessmentColor(review.assessment),
         )
-        Text(
-            permissionAssessmentReason(review.assessment),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (review.assessment == PermissionAssessment.REVIEW ||
+            review.assessment == PermissionAssessment.EXTRA_RISK
+        ) {
+            Text(
+                permissionAssessmentReason(review.assessment),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

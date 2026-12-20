@@ -14,7 +14,17 @@ export function inspectLink(value) {
     if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
       return { status: 'invalid' };
     }
-    return { status: 'syntax-only', hostname: url.hostname };
+    return {
+      status: 'syntax-only',
+      hostname: url.hostname,
+      protocol: url.protocol,
+      port: url.port || (url.protocol === 'https:' ? '443' : '80'),
+      path: url.pathname || '/',
+      secure: url.protocol === 'https:',
+      hasCredentials: Boolean(url.username || url.password),
+      isIpHost: /^\d{1,3}(?:\.\d{1,3}){3}$/.test(url.hostname) || url.hostname.includes(':'),
+      isPunycode: url.hostname.includes('xn--'),
+    };
   } catch {
     return { status: 'invalid' };
   }
@@ -103,6 +113,7 @@ export async function inspectApkFile(file, maxBytes = MAX_APK_BYTES) {
     const sha256 = await sha256Hex(bytes);
     return {
       status: structure.valid ? 'structure-only' : 'invalid-structure',
+      fileName: typeof file.name === 'string' && file.name ? file.name : 'selected.apk',
       size: bytes.byteLength,
       sha256,
       ...structure,

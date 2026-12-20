@@ -42,9 +42,20 @@ function makeApk() {
 }
 
 test('link inspection is local syntax checking only', () => {
-  assert.equal(inspectLink('https://example.com/path').status, 'syntax-only');
+  const result = inspectLink('https://example.com/path');
+  assert.equal(result.status, 'syntax-only');
+  assert.equal(result.protocol, 'https:');
+  assert.equal(result.hostname, 'example.com');
+  assert.equal(result.port, '443');
+  assert.equal(result.path, '/path');
+  assert.equal(result.secure, true);
   assert.equal(inspectLink('file:///tmp/private').status, 'invalid');
   assert.equal(inspectLink('not a URL').status, 'invalid');
+
+  const reviewHints = inspectLink('http://user:pass@127.0.0.1:8080/private');
+  assert.equal(reviewHints.secure, false);
+  assert.equal(reviewHints.hasCredentials, true);
+  assert.equal(reviewHints.isIpHost, true);
 });
 
 test('APK inspection reads structure and hashes the selected bytes', async () => {
@@ -59,6 +70,10 @@ test('APK inspection reads structure and hashes the selected bytes', async () =>
     arrayBuffer: async () => bytes.buffer,
   });
   assert.equal(result.status, 'structure-only');
+  assert.equal(result.fileName, 'selected.apk');
+  assert.equal(result.size, bytes.length);
+  assert.equal(result.entries, 1);
+  assert.equal(result.hasManifest, true);
   assert.equal(result.sha256.length, 64);
 });
 

@@ -2,19 +2,19 @@
 
 Date: 2026-12-20
 Branch: `arena/e9e0e656-dooz-shield`
-Pull request: [#2](https://github.com/fahdoozsource/Dooz-Shield/pull/2)
+Pull request: [#4](https://github.com/fahdoozsource/Dooz-Shield/pull/4)
 
 ## Current phase: native Android local review
 
 The native app has a simpler Arabic-first main screen with three explicit, user-initiated checks:
 
-- Link syntax and optional local-denylist checks without opening the destination.
-- User-selected APK inspection through Android's document picker, including a local SHA-256 digest and basic ZIP/APK structure checks.
-- Advisory review of sensitive requested permissions in apps visible to Android, with a link to the system app-settings screen.
+- Link syntax and optional local-denylist checks without opening the destination, with parsed protocol, host, port, path, and connection details beside the input.
+- User-selected APK inspection through Android's document picker, including a local SHA-256 digest, ZIP entry and manifest facts, and available package-archive metadata such as package name and requested permissions.
+- Advisory review of every sensitive requested permission in apps visible to Android, with full name, possible purpose, and a conservative expected/review/possible-extra state. Other requested permissions can be expanded, and each app opens the system settings screen.
 
-The main screen no longer shows the guided demo, internal agent cards, battery metrics, or raw fingerprint/hash diagnostics. Results use plain language and distinguish a limited local check from a safety guarantee. Requested permissions are not necessarily granted permissions.
+The main screen no longer shows the guided demo, internal agent cards, battery metrics, or synthetic protection scores. Results appear next to their inputs rather than below the installed-app list, and permission lists are no longer truncated. Results use plain language and distinguish a limited local check from a safety guarantee. Requested permissions are not necessarily granted permissions; category-based assessments are review hints, not proof of actual use.
 
-The separate browser reference no longer displays synthetic protection scores, battery readings, or agent timelines. It provides real browser-local URL-syntax and selected-file APK structure/SHA-256 checks, and explicitly explains that a browser cannot inspect installed Android apps.
+The separate browser reference no longer displays synthetic protection scores, battery readings, or agent timelines. It provides real browser-local URL-syntax and selected-file APK structure/SHA-256 checks, with parsed link fields, file size, ZIP entry count, and manifest presence beside each input. It explicitly explains that a browser cannot inspect installed Android apps.
 
 This is a development build, not a complete antivirus or anti-hacking product. It does not automatically block viruses, intercept downloads, revoke permissions, delete other apps' files, or guarantee prevention of data theft.
 
