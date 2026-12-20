@@ -21,8 +21,8 @@ class AndroidSecurityScanner @Inject constructor(
     @Suppress("DEPRECATION")
     suspend fun scanInstalledApps(): AppPermissionScan = withContext(Dispatchers.IO) {
         val packageManager = context.packageManager
-        val apps = try {
-            packageManager.getInstalledApplications(PackageManager.GET_PERMISSIONS)
+        val packages = try {
+            packageManager.getInstalledPackages(PackageManager.GET_PERMISSIONS)
         } catch (_: Exception) {
             return@withContext AppPermissionScan(
                 scannedCount = 0,
@@ -30,24 +30,25 @@ class AndroidSecurityScanner @Inject constructor(
                 error = "APP_SCAN_ERROR",
             )
         }
-        val risks = apps.mapNotNull { app ->
-            val permissions = app.requestedPermissions.orEmpty()
+        val risks = packages.mapNotNull { pkg ->
+            val permissions = pkg.requestedPermissions.orEmpty()
                 .filter { permission -> permission in HIGH_RISK_PERMISSIONS }
                 .distinct()
                 .sorted()
             if (permissions.isEmpty()) {
                 null
             } else {
-                val label = runCatching { app.loadLabel(packageManager).toString() }
-                    .getOrDefault(app.packageName)
+                val label = runCatching {
+                    pkg.applicationInfo?.loadLabel(packageManager)?.toString()
+                }.getOrNull().orEmpty().ifBlank { pkg.packageName }
                 AppRiskItem(
-                    packageName = app.packageName,
+                    packageName = pkg.packageName,
                     label = label,
                     permissions = permissions,
                 )
             }
         }.sortedBy { it.label.lowercase() }
-        AppPermissionScan(scannedCount = apps.size, risks = risks)
+        AppPermissionScan(scannedCount = packages.size, risks = risks)
     }
 
     fun openAppSettings(packageName: String) {
