@@ -68,10 +68,40 @@ jobs:
         shell: bash
         run: |
           if [[ -f build.log ]]; then
-            base64 -w0 build.log | fold -w 3000 | awk '{printf "::error::DOOZLOG:%d:%s\n", NR - 1, $0}'
+            tail -n 200 build.log
           else
             echo "::error::Android build log is missing"
           fi
+      - name: Inspect debug APK and unit-test results
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$apk"
+          test "$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
+          unzip -t "$apk" >/dev/null
+          sha256sum "$apk"
+          stat -c 'APK bytes: %s' "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n '1,8p'
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("app/build/test-results/testDebugUnitTest/*.xml")
+          tests = failures = errors = skipped = 0
+          for file in files:
+              root = ET.parse(file).getroot()
+              tests += int(root.attrib.get("tests", 0))
+              failures += int(root.attrib.get("failures", 0))
+              errors += int(root.attrib.get("errors", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+          print(f"Native JVM tests: {tests}, failures: {failures}, errors: {errors}, skipped: {skipped}")
+          if not files or failures or errors:
+              raise SystemExit(1)
+          print(f"::notice::DOOZ_UNIT_TESTS={tests}")
+          PY
+          echo "::notice::DOOZ_APK_SHA256=$(sha256sum "$apk" | awk '{print $1}')"
+          echo "::notice::DOOZ_APK_BYTES=$(stat -c %s "$apk")"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
