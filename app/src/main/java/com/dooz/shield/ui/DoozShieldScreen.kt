@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -34,16 +34,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dooz.shield.R
 import com.dooz.shield.common.AppRiskItem
+import com.dooz.shield.common.PermissionAssessment
+import com.dooz.shield.common.PermissionReview
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.Verdict
@@ -103,16 +105,15 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 LinkCard(
                     link = link,
                     busy = busy,
+                    result = results.firstOrNull { it.kind == ScanKind.LINK },
                     onLinkChange = { link = it },
-                    onCheck = {
-                        viewModel.checkLink(link)
-                        link = ""
-                    },
+                    onCheck = { viewModel.checkLink(link) },
                 )
             }
             item {
                 ApkCard(
                     busy = busy,
+                    result = results.firstOrNull { it.kind == ScanKind.APK },
                     onChooseApk = {
                         apkPicker.launch(
                             arrayOf(
@@ -130,18 +131,6 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                     onScan = viewModel::refreshAppRisks,
                     onOpenSettings = viewModel::openAppSettings,
                 )
-            }
-            item {
-                Text(
-                    text = stringResource(R.string.results_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-            if (results.isEmpty()) {
-                item { EmptyResultsCard() }
-            } else {
-                items(results) { result -> ScanResultCard(result) }
             }
             item { LimitationsCard() }
         }
@@ -222,6 +211,7 @@ private fun SectionCard(
 private fun LinkCard(
     link: String,
     busy: Boolean,
+    result: SecurityScanResult?,
     onLinkChange: (String) -> Unit,
     onCheck: () -> Unit,
 ) {
@@ -247,11 +237,16 @@ private fun LinkCard(
                 else stringResource(R.string.action_check_link),
             )
         }
+        result?.let { ScanResultCard(it) }
     }
 }
 
 @Composable
-private fun ApkCard(busy: Boolean, onChooseApk: () -> Unit) {
+private fun ApkCard(
+    busy: Boolean,
+    result: SecurityScanResult?,
+    onChooseApk: () -> Unit,
+) {
     SectionCard(
         title = stringResource(R.string.action_apk_title),
         description = stringResource(R.string.action_apk_description),
@@ -266,6 +261,7 @@ private fun ApkCard(busy: Boolean, onChooseApk: () -> Unit) {
                 else stringResource(R.string.action_choose_apk),
             )
         }
+        result?.let { ScanResultCard(it) }
     }
 }
 
@@ -320,7 +316,7 @@ private fun PermissionsCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    scan.risks.take(10).forEach { risk ->
+                    scan.risks.forEach { risk ->
                         AppRiskItemCard(risk, onOpenSettings)
                     }
                 }
@@ -334,10 +330,14 @@ private fun AppRiskItemCard(
     risk: AppRiskItem,
     onOpenSettings: (String) -> Unit,
 ) {
+    var showOther by rememberSaveable(risk.packageName) { mutableStateOf(false) }
+    val reviews = risk.reviews.ifEmpty {
+        risk.permissions.map { PermissionReview(it, PermissionAssessment.REVIEW) }
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 risk.label,
@@ -345,16 +345,43 @@ private fun AppRiskItemCard(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                stringResource(R.string.permission_review_count, risk.permissions.size),
+                risk.packageName,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.permission_review_count, reviews.size),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                stringResource(R.string.permissions_requested_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            risk.permissions.take(4).forEach { permission ->
-                Text(
-                    "• ${permissionLabel(permission)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            reviews.forEach { review -> PermissionReviewRow(review) }
+            if (risk.otherPermissions.isNotEmpty()) {
+                TextButton(
+                    onClick = { showOther = !showOther },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (showOther) stringResource(R.string.hide_other_permissions)
+                        else stringResource(
+                            R.string.show_other_permissions,
+                            risk.otherPermissions.size,
+                        ),
+                    )
+                }
+                if (showOther) {
+                    Text(
+                        stringResource(R.string.other_permissions_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    risk.otherPermissions.forEach { review -> PermissionReviewRow(review) }
+                }
             }
             OutlinedButton(
                 onClick = { onOpenSettings(risk.packageName) },
@@ -367,11 +394,49 @@ private fun AppRiskItemCard(
 }
 
 @Composable
+private fun PermissionReviewRow(review: PermissionReview) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            permissionLabel(review.permission),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            review.permission,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(
+                R.string.permission_purpose_format,
+                permissionPurpose(review.permission),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            permissionAssessmentLabel(review.assessment),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = permissionAssessmentColor(review.assessment),
+        )
+        Text(
+            permissionAssessmentReason(review.assessment),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun ScanResultCard(result: SecurityScanResult) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Text(
                 if (result.kind == ScanKind.LINK) stringResource(R.string.result_link)
@@ -382,16 +447,27 @@ private fun ScanResultCard(result: SecurityScanResult) {
             Text(
                 result.subject,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                verdictLabel(result.report.verdict),
+                resultHeadline(result),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = verdictColor(result.report.verdict),
             )
-            result.report.evidence.take(3).forEach { code ->
+            result.details.forEach { detail ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        detail.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        detail.value,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            result.report.evidence.forEach { code ->
                 Text(
                     "• ${evidenceLabel(code)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -399,6 +475,24 @@ private fun ScanResultCard(result: SecurityScanResult) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun resultHeadline(result: SecurityScanResult): String {
+    val evidence = result.report.evidence
+    return when {
+        result.report.verdict == Verdict.MALICIOUS -> verdictLabel(result.report.verdict)
+        result.kind == ScanKind.LINK && evidence.contains("INVALID_LINK_SYNTAX") ->
+            stringResource(R.string.result_link_invalid)
+        result.kind == ScanKind.LINK && evidence.contains("LOCAL_DOMAIN_DENYLIST_MATCH") ->
+            verdictLabel(result.report.verdict)
+        result.kind == ScanKind.LINK -> stringResource(R.string.result_link_checked)
+        result.kind == ScanKind.APK && evidence.contains("INVALID_APK_STRUCTURE") ->
+            stringResource(R.string.result_apk_invalid)
+        result.kind == ScanKind.APK && evidence.contains("APK_STRUCTURE_CHECK_ONLY") ->
+            stringResource(R.string.result_apk_checked)
+        else -> verdictLabel(result.report.verdict)
     }
 }
 
@@ -467,18 +561,87 @@ private fun verdictColor(verdict: Verdict): Color = when (verdict) {
 }
 
 @Composable
-private fun permissionLabel(permission: String): String = when (permission) {
+private fun permissionLabel(permission: String): String = when (shortPermission(permission)) {
     "CAMERA" -> stringResource(R.string.permission_camera)
     "RECORD_AUDIO" -> stringResource(R.string.permission_microphone)
-    "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION" -> stringResource(R.string.permission_location)
-    "READ_CONTACTS", "WRITE_CONTACTS" -> stringResource(R.string.permission_contacts)
-    "READ_SMS", "SEND_SMS" -> stringResource(R.string.permission_sms)
-    "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE" -> stringResource(R.string.permission_storage)
+    "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION" ->
+        stringResource(R.string.permission_location)
+    "READ_CONTACTS", "WRITE_CONTACTS", "GET_ACCOUNTS" -> stringResource(R.string.permission_contacts)
+    "READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CELL_BROADCASTS" ->
+        stringResource(R.string.permission_sms)
+    "READ_CALL_LOG", "WRITE_CALL_LOG", "READ_PHONE_STATE", "CALL_PHONE", "ANSWER_PHONE_CALLS" ->
+        stringResource(R.string.permission_calls)
+    "MANAGE_EXTERNAL_STORAGE" -> stringResource(R.string.permission_broad_storage)
+    "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES",
+    "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO", "ACCESS_MEDIA_LOCATION" ->
+        stringResource(R.string.permission_storage)
+    "ACCESSIBILITY", "BIND_ACCESSIBILITY_SERVICE" -> stringResource(R.string.permission_accessibility)
+    "BIND_NOTIFICATION_LISTENER_SERVICE" -> stringResource(R.string.permission_notification_listener)
     "SYSTEM_ALERT_WINDOW" -> stringResource(R.string.permission_overlay)
     "REQUEST_INSTALL_PACKAGES" -> stringResource(R.string.permission_install_apps)
-    "BIND_ACCESSIBILITY_SERVICE", "ACCESSIBILITY" -> stringResource(R.string.permission_accessibility)
-    else -> stringResource(R.string.permission_sensitive)
+    "REQUEST_DELETE_PACKAGES" -> stringResource(R.string.permission_delete_apps)
+    "QUERY_ALL_PACKAGES" -> stringResource(R.string.permission_package_visibility)
+    "POST_NOTIFICATIONS" -> stringResource(R.string.permission_notifications)
+    "ACTIVITY_RECOGNITION" -> stringResource(R.string.permission_activity)
+    "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT", "NEARBY_WIFI_DEVICES" ->
+        stringResource(R.string.permission_bluetooth)
+    else -> stringResource(R.string.permission_other)
 }
+
+@Composable
+private fun permissionPurpose(permission: String): String = when (shortPermission(permission)) {
+    "CAMERA" -> stringResource(R.string.permission_purpose_camera)
+    "RECORD_AUDIO" -> stringResource(R.string.permission_purpose_microphone)
+    "ACCESS_BACKGROUND_LOCATION" -> stringResource(R.string.permission_purpose_background_location)
+    "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION" -> stringResource(R.string.permission_purpose_location)
+    "READ_CONTACTS", "WRITE_CONTACTS", "GET_ACCOUNTS" -> stringResource(R.string.permission_purpose_contacts)
+    "READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CELL_BROADCASTS" ->
+        stringResource(R.string.permission_purpose_sms)
+    "READ_CALL_LOG", "WRITE_CALL_LOG", "READ_PHONE_STATE", "CALL_PHONE", "ANSWER_PHONE_CALLS" ->
+        stringResource(R.string.permission_purpose_calls)
+    "MANAGE_EXTERNAL_STORAGE" -> stringResource(R.string.permission_purpose_broad_storage)
+    "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES",
+    "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO", "ACCESS_MEDIA_LOCATION" ->
+        stringResource(R.string.permission_purpose_storage)
+    "ACCESSIBILITY", "BIND_ACCESSIBILITY_SERVICE" -> stringResource(R.string.permission_purpose_accessibility)
+    "BIND_NOTIFICATION_LISTENER_SERVICE" -> stringResource(R.string.permission_purpose_notification_listener)
+    "SYSTEM_ALERT_WINDOW" -> stringResource(R.string.permission_purpose_overlay)
+    "REQUEST_INSTALL_PACKAGES" -> stringResource(R.string.permission_purpose_install)
+    "REQUEST_DELETE_PACKAGES" -> stringResource(R.string.permission_purpose_delete_apps)
+    "QUERY_ALL_PACKAGES" -> stringResource(R.string.permission_purpose_package_visibility)
+    "POST_NOTIFICATIONS" -> stringResource(R.string.permission_purpose_notifications)
+    "ACTIVITY_RECOGNITION" -> stringResource(R.string.permission_purpose_activity)
+    "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT", "NEARBY_WIFI_DEVICES" ->
+        stringResource(R.string.permission_purpose_bluetooth)
+    else -> stringResource(R.string.permission_purpose_normal)
+}
+
+@Composable
+private fun permissionAssessmentLabel(assessment: PermissionAssessment): String = when (assessment) {
+    PermissionAssessment.EXPECTED -> stringResource(R.string.permission_assessment_expected)
+    PermissionAssessment.REVIEW -> stringResource(R.string.permission_assessment_review)
+    PermissionAssessment.EXTRA_RISK -> stringResource(R.string.permission_assessment_extra)
+    PermissionAssessment.NORMAL -> stringResource(R.string.permission_assessment_normal)
+}
+
+@Composable
+private fun permissionAssessmentReason(assessment: PermissionAssessment): String = when (assessment) {
+    PermissionAssessment.EXPECTED -> stringResource(R.string.permission_reason_expected)
+    PermissionAssessment.REVIEW -> stringResource(R.string.permission_reason_review)
+    PermissionAssessment.EXTRA_RISK -> stringResource(R.string.permission_reason_extra)
+    PermissionAssessment.NORMAL -> stringResource(R.string.permission_reason_normal)
+}
+
+@Composable
+private fun permissionAssessmentColor(assessment: PermissionAssessment): Color = when (assessment) {
+    PermissionAssessment.EXPECTED -> MaterialTheme.colorScheme.primary
+    PermissionAssessment.REVIEW -> Color(0xFFB26A00)
+    PermissionAssessment.EXTRA_RISK -> MaterialTheme.colorScheme.error
+    PermissionAssessment.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun shortPermission(permission: String): String =
+    permission.trim().substringAfterLast('.').uppercase()
 
 @Composable
 private fun evidenceLabel(code: String): String = when (code) {

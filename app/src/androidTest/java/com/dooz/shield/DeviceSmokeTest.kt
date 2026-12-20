@@ -2,6 +2,7 @@ package com.dooz.shield
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
 import android.view.View
@@ -92,6 +93,15 @@ class DeviceSmokeTest {
         assertTrue(result.sha256.isNotBlank())
         assertTrue(result.sizeBytes > 0)
         assertTrue(result.structureValid)
+        assertTrue(result.hasManifest)
+        assertTrue(result.entryCount > 0)
+
+        @Suppress("DEPRECATION")
+        val packageInfo = context.packageManager.getPackageArchiveInfo(
+            apkPath,
+            PackageManager.GET_PERMISSIONS,
+        )
+        assertEquals(context.packageName, packageInfo?.packageName)
     }
 
     private fun verifyLocale(

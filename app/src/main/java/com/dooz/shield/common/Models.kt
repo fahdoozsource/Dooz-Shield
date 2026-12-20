@@ -104,17 +104,37 @@ enum class ScanKind {
 }
 
 /** A user-facing result. Internal agent names and raw diagnostics stay out of the UI. */
+data class ScanDetail(
+    val label: String,
+    val value: String,
+)
+
 data class SecurityScanResult(
     val kind: ScanKind,
     val subject: String,
     val report: AgentReport,
     val timestampMs: Long = System.currentTimeMillis(),
+    val details: List<ScanDetail> = emptyList(),
+)
+
+enum class PermissionAssessment {
+    EXPECTED,
+    REVIEW,
+    EXTRA_RISK,
+    NORMAL,
+}
+
+data class PermissionReview(
+    val permission: String,
+    val assessment: PermissionAssessment,
 )
 
 data class AppRiskItem(
     val packageName: String,
     val label: String,
     val permissions: List<String>,
+    val reviews: List<PermissionReview> = emptyList(),
+    val otherPermissions: List<PermissionReview> = emptyList(),
 )
 
 data class AppPermissionScan(

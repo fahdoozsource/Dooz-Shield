@@ -26,6 +26,8 @@ class ApkInspectorTest {
         val result = ApkInspector().inspect(ByteArrayInputStream(bytes), "demo.apk")
 
         assertTrue(result.structureValid)
+        assertTrue(result.hasManifest)
+        assertEquals(2, result.entryCount)
         assertEquals(bytes.size.toLong(), result.sizeBytes)
         assertEquals(64, result.sha256.length)
     }
