@@ -22,3 +22,5 @@ local.properties
 .gradle/
 .kotlin/
 *.apk
+__pycache__/
+*.pyc
