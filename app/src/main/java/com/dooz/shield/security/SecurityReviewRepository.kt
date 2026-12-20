@@ -11,7 +11,6 @@ import com.dooz.shield.agents.DerAgent
 import com.dooz.shield.agents.SaqrAgent
 import com.dooz.shield.common.AgentId
 import com.dooz.shield.common.AgentReport
-import com.dooz.shield.common.AppCategory
 import com.dooz.shield.common.EventType
 import com.dooz.shield.common.ScanDetail
 import com.dooz.shield.common.SecurityScanResult

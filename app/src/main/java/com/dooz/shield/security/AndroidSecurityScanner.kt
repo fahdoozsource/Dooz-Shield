@@ -97,9 +97,9 @@ class AndroidSecurityScanner @Inject constructor(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return try {
             val source = context.packageManager.getInstallSourceInfo(packageName)
-            source.installerPackageName
-                ?: source.installingPackageName
+            source.installingPackageName
                 ?: source.initiatingPackageName
+                ?: source.originatingPackageName
         } catch (_: Exception) {
             null
         }
