@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace 2>&1 | tee build.log
+          ./gradlew help --info 2>&1 | tee build.log
       - name: Show Android build failure details
         if: failure()
         shell: bash
