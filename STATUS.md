@@ -2,46 +2,46 @@
 
 Date: 2026-12-20
 Branch: `arena/e9e0e656-dooz-shield`
-Pull request: [#4](https://github.com/fahdoozsource/Dooz-Shield/pull/4)
+Pull request: [#5](https://github.com/fahdoozsource/Dooz-Shield/pull/5)
 
-## Current phase: native Android local review
+## Current phase: native Android deep review
 
-The native app has a simpler Arabic-first main screen with three explicit, user-initiated checks:
+The native app now has separate Home, Scan, and Apps sections so link/APK tools and installed-app review do not crowd the main screen.
 
-- Link syntax and optional local-denylist checks without opening the destination, with parsed protocol, host, port, path, and connection details beside the input.
-- User-selected APK inspection through Android's document picker, including a local SHA-256 digest, ZIP entry and manifest facts, and available package-archive metadata such as package name and requested permissions.
-- Advisory review of every sensitive requested permission in apps visible to Android, with full name, possible purpose, and a conservative expected/review/possible-extra state. Other requested permissions can be expanded, and each app opens the system settings screen.
+- Link checks retain local URL-syntax and denylist results. With explicit user consent, the native app can perform bounded HTTP inspection: manual redirects, TLS cipher, HTTP status, content type, and a limited content prefix. It does not render pages or execute JavaScript. Network failure and incomplete content are reported as incomplete evidence, not as proof of safety or malware.
+- User-selected APK inspection includes size, SHA-256, ZIP/manifest facts, bounded DEX and signature-file facts, package/component/signature metadata when Android can read it, and conservative static review indicators. Static indicators are not malicious verdicts and do not constitute a complete antivirus scan.
+- Installed-app review lists apps visible under Android package-visibility rules. It shows system/user origin and install source only when Android provides evidence, requested versus granted permission state when available, possible purpose, and expected/review/possible-extra assessments. Details are expandable rather than truncated raw lists.
+- The separate browser reference remains browser-local and unchanged: URL syntax and selected-file structure/SHA-256 checks only, without opening destinations, executing files, or inspecting installed Android apps.
 
-The main screen no longer shows the guided demo, internal agent cards, battery metrics, or synthetic protection scores. Results appear next to their inputs rather than below the installed-app list, and permission lists are no longer truncated. Results use plain language and distinguish a limited local check from a safety guarantee. Requested permissions are not necessarily granted permissions; category-based assessments are review hints, not proof of actual use.
+Behavioral APK execution is not performed inside the phone app. `tools/isolated_apk_scan.py` is an optional host-side companion for a verified ADB emulator. It requires explicit `--execute`, refuses physical devices and pre-existing packages, does not upload the APK, collects bounded package/log evidence, and attempts cleanup. See `tools/README.md`.
 
-The separate browser reference no longer displays synthetic protection scores, battery readings, or agent timelines. It provides real browser-local URL-syntax and selected-file APK structure/SHA-256 checks, with parsed link fields, file size, ZIP entry count, and manifest presence beside each input. It explicitly explains that a browser cannot inspect installed Android apps.
-
-This is a development build, not a complete antivirus or anti-hacking product. It does not automatically block viruses, intercept downloads, revoke permissions, delete other apps' files, or guarantee prevention of data theft.
+This is still a development build, not a complete antivirus or anti-hacking product. It does not automatically block viruses, intercept downloads, revoke permissions, delete other apps' files, or guarantee prevention of data theft.
 
 ## Verified native validation
 
-- GitHub Actions PR #4 run [50679273640](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50679273640) passed both `verify` and `android` for the detailed native and browser changes.
-- The Android job passed 19 JVM tests, including the permission-policy and `ApkInspection` tests, and assembled and inspected the debug and instrumentation APKs.
-- Emulator run [50679268304](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50679268304) passed 6 API 35 instrumentation tests: activity launch, English/Arabic locale and RTL configuration, local BaselineStore persistence, installed-APK inspection, and repository-level concrete link/APK facts.
-- Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (131 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (224 keys across three locales and 31 UI hooks).
-- Browser-reference tests cover parsed URL fields, review hints, valid/invalid ZIP structure, local SHA-256, file metadata, and the 50 MiB limit; a real ZIP containing `AndroidManifest.xml` was also inspected successfully.
+- GitHub Actions PR #5 run [50687870698](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687870698) passed `verify` and `android` at commit `d99170f`.
+- The Android job passed 24 JVM tests, including the new link-network and APK static-inspection tests, and assembled and inspected the debug and instrumentation APKs.
+- Emulator run [50687866790](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687866790) passed 8 API 35 instrumentation tests, including visible-app review and network-consent behavior.
+- Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (209 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (224 keys across three locales and 31 UI hooks).
+- The isolated companion passed 4 local safety/parsing tests with `python3 -m unittest discover -s tools -p 'test_*.py' -v`; CI also runs this step. A real behavioral APK run on an emulator has not been performed.
+- A JVM test uses a local `ServerSocket` to verify redirect following, bounded content reading, and review indicators without contacting an external site.
 - XML parsing and `git diff --check` passed for the manifest, string resources, and patch.
-- The public debug release page is https://github.com/fahdoozsource/Dooz-Shield/releases/tag/debug-latest. Its asset digest must be checked after each publish; a CI artifact alone is not a public download link.
 
 ## Scope and honest assessment
 
-- A link check does not test destination reputation, redirects, TLS, or network safety.
-- An APK check does not execute the file or search a malware database; structural validity is not proof of safety.
-- Permission review is limited by Android package visibility and does not measure actual access or data exfiltration. Category-based expected/extra states are advisory hints, not proof of purpose or grant status.
-- This build does not prevent viruses, hacking, or data theft. Complete protection still needs a vetted threat-intelligence feed, appropriate Android integration, native interception where safe, and an independent security review.
+- Link network inspection requires consent and does not provide destination reputation, a complete attack simulation, or a safety guarantee. Cleartext HTTP may be blocked by Android network policy and is reported as an error rather than hidden.
+- APK static analysis does not execute the file or search an external malware database. A valid structure or absence of a heuristic indicator is not proof of safety.
+- Behavioral analysis requires a separate verified emulator/ADB session. The companion's tests validate safety guards and parsing, not a real malware execution run.
+- Permission review is limited by Android package visibility. Origin, install source, and grant state are shown only when known; unknown values are not guessed. Category-based assessments are advisory hints, not proof of purpose or maliciousness.
+- Complete protection still needs a vetted threat-intelligence feed, appropriate Android integration, native interception where safe, and an independent security review.
 
 ## Pending / not yet verified
 
-- Physical-device installation and visual testing of Arabic RTL, English LTR, document picking, package visibility, and opening app settings.
+- Physical-device installation and visual testing of the new Home/Scan/Apps navigation, Arabic RTL, English LTR, document picking, network consent, and opening app settings.
 - Real-device permission revocation, offline behavior, battery/thermal behavior, signature rejection, and screen-off behavior.
-- A real threat-intelligence feed, network reputation checks, native interception, cross-app remediation, and production security review.
-- Physical-device validation is still needed for the new detailed permission cards, document-picker metadata path, and public APK installation.
+- A real behavioral APK run on a dedicated emulator using the companion, followed by independent security review.
+- Optional external antivirus/reputation integration, if explicitly desired later, with user consent and privacy review.
 
 ## Historical reference
 
-Earlier successful CI and artifact runs, including run [50593872176](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50593872176) at `841a4ca`, do not validate the current UI or scanners. Authenticated CI artifacts are not public APK downloads.
+PR #4 and the earlier `debug-latest` release do not validate the new deep-review UI or scanners. The public release asset must be checked after any future publish; a CI artifact alone is not a public download link.

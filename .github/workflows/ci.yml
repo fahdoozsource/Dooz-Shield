@@ -28,6 +28,8 @@ jobs:
       - run: npm run check:android
       - run: npm test
       - run: npm run i18n:validate
+      - name: Run isolated companion safety tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py' -v
       - run: npm run benchmark:ci
 
   android:
@@ -78,6 +80,9 @@ jobs:
         run: |
           if [[ -f build.log ]]; then
             tail -n 200 build.log
+            grep -E -i '(^e: |error:|FAILED|Compilation error|tests? .*failed|failures?)' build.log | tail -n 80 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
           else
             echo "::error::Android build log is missing"
           fi

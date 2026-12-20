@@ -115,6 +115,8 @@ data class SecurityScanResult(
     val report: AgentReport,
     val timestampMs: Long = System.currentTimeMillis(),
     val details: List<ScanDetail> = emptyList(),
+    val permissionReviews: List<PermissionReview> = emptyList(),
+    val otherPermissions: List<PermissionReview> = emptyList(),
 )
 
 enum class PermissionAssessment {
@@ -127,7 +129,14 @@ enum class PermissionAssessment {
 data class PermissionReview(
     val permission: String,
     val assessment: PermissionAssessment,
+    val granted: Boolean? = null,
 )
+
+enum class AppOrigin {
+    SYSTEM,
+    USER,
+    UNKNOWN,
+}
 
 data class AppRiskItem(
     val packageName: String,
@@ -135,12 +144,16 @@ data class AppRiskItem(
     val permissions: List<String>,
     val reviews: List<PermissionReview> = emptyList(),
     val otherPermissions: List<PermissionReview> = emptyList(),
+    val origin: AppOrigin = AppOrigin.UNKNOWN,
+    val installSource: String? = null,
+    val grantedPermissions: List<String> = emptyList(),
 )
 
 data class AppPermissionScan(
     val scannedCount: Int,
     val risks: List<AppRiskItem>,
     val error: String? = null,
+    val apps: List<AppRiskItem> = emptyList(),
 )
 
 interface Agent {

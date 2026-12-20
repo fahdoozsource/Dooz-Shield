@@ -2,7 +2,7 @@
 
 Dooz Shield Pro is an open-source, event-driven security and privacy shield reference implementation. It combines a Manager, five isolated agents, typed events, an explainable trust timeline, bilingual Arabic/English localization, and a modern responsive interface.
 
-> **Current scope:** Android Phase 1 is a native Kotlin/Compose local security review app. It can explain user-supplied link syntax, inspect a user-selected APK's structure and available package metadata, and explain requested permissions in apps visible to Android. The JavaScript implementation remains a deterministic reference core and web prototype with browser-local checks. This project does not claim to be a complete antivirus product or to guarantee protection. See `STATUS.md` for verified and pending work.
+> **Current scope:** Android is a native Kotlin/Compose security review app with a dedicated scan page. It can explain link syntax, optionally perform user-consented bounded link network inspection, inspect a user-selected APK's structure/DEX/package metadata, and review visible apps' origin and requested versus granted permissions. The JavaScript implementation remains a deterministic reference core and web prototype with browser-local checks. Behavioral APK execution requires the separate isolated-emulator companion in `tools/`. This project does not claim to be a complete antivirus product or to guarantee protection. See `STATUS.md` for verified and pending work.
 
 ## Android application
 
@@ -16,11 +16,13 @@ Build with JDK 17 and Android SDK 35:
 
 The debug APK is written to `app/build/outputs/apk/debug/`. The Android CI job also uploads it as the `dooz-shield-debug-apk` artifact. A CI artifact is a build result, not a verified public download link; see `STATUS.md` for the current validation and delivery status.
 
-The main Android screen is intentionally simple and Arabic-first:
+The Android UI has separate Home, Scan, and Apps sections so the scan tools do not crowd the main screen:
 
-- **Check a link** examines URL syntax and an optional local denylist without opening the destination. The result appears beside the input and shows the parsed protocol, host, port, path, and connection type. A valid-looking link is not labelled safe because its reputation was not tested.
-- **Check an APK** uses Android's document picker to read a user-selected file locally. It calculates a SHA-256 digest, checks basic ZIP/APK structure, reports entry and manifest facts, and uses Android package-archive metadata when available to show the package name and requested permissions. It does not execute the file or request broad storage access. Unknown files produce a limited result, not a safety guarantee.
-- **Review app permissions** shows every sensitive requested permission with its full name, possible purpose, and a conservative category-based state: expected, needs review, or possible extra access. Other requested permissions can be expanded for inspection. Requested permissions are not necessarily granted permissions, and the category hint does not prove actual use. Package visibility depends on the device and Android version; this is not a complete installed-app audit.
+- **Check a link** examines URL syntax and an optional local denylist. With explicit consent, it can perform bounded network inspection of redirects, TLS, HTTP status, content type, and a limited content prefix; it never runs JavaScript. A valid-looking or reachable link is not labelled safe because its reputation was not tested.
+- **Check an APK** uses Android's document picker to read a user-selected file locally. It calculates a SHA-256 digest, checks ZIP/APK structure, inspects bounded DEX/signature facts and static review indicators, and uses Android package-archive metadata when available to show package, component, signature, and requested-permission facts. It does not execute the file or request broad storage access. Unknown files and incomplete evidence produce a limited result, not a safety guarantee.
+- **Review installed apps** lists apps visible under Android package-visibility rules, with system/user origin and install source only when known. Sensitive requested permissions include full name, possible purpose, grant state when available, and a conservative expected/review/possible-extra assessment. Details are expandable; requested permissions are not necessarily granted permissions.
+
+Behavioral APK analysis is available only through the separate `tools/isolated_apk_scan.py` companion on a verified ADB emulator. It requires explicit execution consent, refuses physical devices, and does not upload the APK. See `tools/README.md` for usage and limitations.
 
 The guided demo, internal agent cards, battery metrics, and synthetic protection scores are no longer part of the main screen. Link and APK results appear next to their inputs instead of being buried below the installed-app list. Hash and package metadata are shown as facts, not safety scores. Purifier compares only explicitly supplied signature evidence. Missing evidence produces `DEFERRED`, not a safety claim. Automatic virus blocking, cross-app remediation, network interception, and a real threat-intelligence feed remain outside this phase.
 

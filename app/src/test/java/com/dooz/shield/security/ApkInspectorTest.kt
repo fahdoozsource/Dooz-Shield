@@ -52,4 +52,34 @@ class ApkInspectorTest {
 
         assertEquals("APK_FILE_TOO_LARGE", result.error)
     }
+
+    @Test
+    fun staticDexAndSignatureFactsAreReportedForReview() {
+        val bytes = ByteArrayOutputStream().also { output ->
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
+                zip.write(byteArrayOf(1))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("classes.dex"))
+                zip.write(
+                    (
+                        "Landroid/accessibilityservice/AccessibilityService; " +
+                            "Ljava/lang/Runtime;->exec"
+                        ).toByteArray(),
+                )
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("META-INF/CERT.SF"))
+                zip.write(byteArrayOf(2))
+                zip.closeEntry()
+            }
+        }.toByteArray()
+
+        val result = ApkInspector().inspect(ByteArrayInputStream(bytes), "review.apk")
+
+        assertTrue(result.structureValid)
+        assertEquals(1, result.dexEntryCount)
+        assertEquals(1, result.signatureEntryCount)
+        assertTrue(result.staticIndicators.contains("APK_DEX_ACCESSIBILITY_REFERENCE"))
+        assertTrue(result.staticIndicators.contains("APK_DEX_COMMAND_EXECUTION"))
+    }
 }
