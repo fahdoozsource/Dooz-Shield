@@ -19,9 +19,9 @@ This is still a development build, not a complete antivirus or anti-hacking prod
 
 ## Verified native validation
 
-- GitHub Actions PR #5 run [50687194562](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687194562) passed `verify` and `android` at commit `1621ecf`.
+- GitHub Actions PR #5 run [50687870698](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687870698) passed `verify` and `android` at commit `d99170f`.
 - The Android job passed 24 JVM tests, including the new link-network and APK static-inspection tests, and assembled and inspected the debug and instrumentation APKs.
-- Emulator run [50687189555](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687189555) passed 8 API 35 instrumentation tests, including visible-app review and network-consent behavior.
+- Emulator run [50687866790](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687866790) passed 8 API 35 instrumentation tests, including visible-app review and network-consent behavior.
 - Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (209 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (224 keys across three locales and 31 UI hooks).
 - The isolated companion passed 4 local safety/parsing tests with `python3 -m unittest discover -s tools -p 'test_*.py' -v`; CI also runs this step. A real behavioral APK run on an emulator has not been performed.
 - A JVM test uses a local `ServerSocket` to verify redirect following, bounded content reading, and review indicators without contacting an external site.
