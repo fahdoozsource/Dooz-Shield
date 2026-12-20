@@ -1,6 +1,8 @@
 package com.dooz.shield.security
 
 import com.dooz.shield.common.ExternalBehaviorStatus
+import com.dooz.shield.common.ExternalSandboxAnalysis
+import com.dooz.shield.common.ScanDetail
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -139,6 +141,21 @@ class ExternalSandboxClientTest {
             "EXTERNAL_UPLOAD_CONSENT_REQUIRED",
             (error as ExternalSandboxException).code,
         )
+    }
+
+    @Test
+    fun explicitSandboxMaliciousVerdictIsNotDowngraded() {
+        val analysis = ExternalSandboxAnalysis(
+            provider = "VirusTotal",
+            analysisId = "analysis-1",
+            status = "completed",
+            suspiciousBehavior = listOf(
+                ScanDetail("sandbox_verdict", "Example sandbox: malicious"),
+            ),
+        )
+
+        assertTrue(ExternalAnalysisPolicy.hasMaliciousDetection(analysis))
+        assertTrue(ExternalAnalysisPolicy.hasSuspiciousDetection(analysis))
     }
 
     @Test

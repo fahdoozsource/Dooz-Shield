@@ -61,6 +61,7 @@ import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.ScanSource
 import com.dooz.shield.common.Verdict
 import com.dooz.shield.security.AppCategory
+import com.dooz.shield.security.ExternalAnalysisPolicy
 import com.dooz.shield.security.ExternalErrorPolicy
 import com.dooz.shield.security.PermissionReviewPolicy
 
@@ -826,35 +827,42 @@ private fun ScanResultCard(
                         Text(detail.value, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                if (result.permissionReviews.isNotEmpty() || result.otherPermissions.isNotEmpty()) {
-                    TextButton(
-                        onClick = { showPermissions = !showPermissions },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            if (showPermissions) stringResource(R.string.hide_requested_permissions)
-                            else stringResource(
-                                R.string.show_requested_permissions,
-                                result.permissionReviews.size + result.otherPermissions.size,
-                            ),
-                        )
-                    }
-                    if (showPermissions) {
-                        Text(
-                            stringResource(R.string.local_manifest_permissions_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        result.permissionReviews.forEach { review -> PermissionReviewRow(review) }
-                        result.otherPermissions.forEach { review -> PermissionReviewRow(review) }
-                    }
-                }
                 result.report.evidence.forEach { code ->
                     Text(
                         "• ${evidenceLabel(code)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            if (result.permissionReviews.isNotEmpty() || result.otherPermissions.isNotEmpty()) {
+                if (!includeLocal) {
+                    Text(
+                        stringResource(R.string.local_manifest_permissions_heading),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                TextButton(
+                    onClick = { showPermissions = !showPermissions },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (showPermissions) stringResource(R.string.hide_requested_permissions)
+                        else stringResource(
+                            R.string.show_requested_permissions,
+                            result.permissionReviews.size + result.otherPermissions.size,
+                        ),
+                    )
+                }
+                if (showPermissions) {
+                    Text(
+                        stringResource(R.string.local_manifest_permissions_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    result.permissionReviews.forEach { review -> PermissionReviewRow(review) }
+                    result.otherPermissions.forEach { review -> PermissionReviewRow(review) }
                 }
             }
         }
@@ -1161,9 +1169,11 @@ private fun resultHeadline(result: SecurityScanResult): String {
             stringResource(R.string.result_link_invalid)
         result.kind == ScanKind.APK && evidence.contains("INVALID_APK_STRUCTURE") ->
             stringResource(R.string.result_apk_invalid)
-        analysis != null && analysis.error == null && (analysis.maliciousEngines ?: 0) > 0 ->
+        analysis != null && analysis.error == null &&
+            ExternalAnalysisPolicy.hasMaliciousDetection(analysis) ->
             stringResource(R.string.result_external_malicious)
-        analysis != null && analysis.error == null && (analysis.suspiciousEngines ?: 0) > 0 ->
+        analysis != null && analysis.error == null &&
+            ExternalAnalysisPolicy.hasSuspiciousEngineDetection(analysis) ->
             stringResource(R.string.result_external_suspicious)
         analysis != null && analysis.error == null && analysis.suspiciousBehavior.isNotEmpty() ->
             stringResource(R.string.result_external_behavior_review)
@@ -1172,7 +1182,8 @@ private fun resultHeadline(result: SecurityScanResult): String {
             analysis.error != "EXTERNAL_NOT_ATTEMPTED_INVALID" ->
             stringResource(R.string.result_external_error)
         analysis != null && analysis.error == null &&
-            analysis.maliciousEngines == 0 && analysis.suspiciousEngines == 0 ->
+            analysis.maliciousEngines == 0 && analysis.suspiciousEngines == 0 &&
+            result.report.verdict != Verdict.SUSPICIOUS && result.report.verdict != Verdict.ERROR ->
             stringResource(R.string.result_external_no_detections)
         result.kind == ScanKind.LINK && evidence.contains("LOCAL_DOMAIN_DENYLIST_MATCH") ->
             verdictLabel(result.report.verdict)

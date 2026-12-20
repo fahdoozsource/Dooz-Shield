@@ -214,12 +214,13 @@
     <string name="scan_source_external">ساندبوكس معزول عبر VirusTotal</string>
     <string name="scan_source_adb">محاكي ADB على جهازك</string>
     <string name="local_details_heading">تفاصيل التحليل المحلي الثابت</string>
+    <string name="local_manifest_permissions_heading">أذونات المانيفست المطلوبة من الفحص المحلي</string>
     <string name="local_manifest_permissions_note">طلبات المانيفست بس؛ ماحدناش متأكدين إنها اتمنحت على الموبايل.</string>
     <string name="external_scan_title">فحص خارجي معزول اختياري</string>
     <string name="external_scan_description">بيستخدم VirusTotal بس بعد موافقتك. ممكن يجيب نتائج المحركات و، لو متوفر، سلوك في ساندبوكس. APK ده ما بيتشغّلش على موبايلك.</string>
     <string name="external_api_key_hint">مفتاح VirusTotal API (في الذاكرة بس)</string>
     <string name="external_api_key_note">مطلوب لأزرار الفحص الخارجي بس. المفتاح مش بيتحفظ. متكتبش باسوردات أو لينكات خاصة.</string>
-    <string name="external_upload_consent">أنا موافق إن الرابط أو APK والقيمة المشتقة منه تروح لـVirusTotal. المزود ممكن يخزن أو يشارك البيانات حسب شروطه.</string>
+    <string name="external_upload_consent">أنا موافق إن الرابط أو APK يروح لـVirusTotal و، لملف APK، قيمته المشتقة. المزود ممكن يخزن أو يشارك البيانات حسب شروطه.</string>
     <string name="external_check_link">افحص الرابط عبر VirusTotal</string>
     <string name="external_choose_apk">ارفع APK للتحليل المعزول</string>
     <string name="external_analysis_heading">تحليل خارجي معزول</string>
@@ -242,9 +243,9 @@
     <string name="external_requested_permissions_note">ساندبوكس طلبها، مش بالضرورة اتمنحت. ماحدناش متأكدين من حالة المنح.</string>
     <string name="external_requested_permissions_unavailable">ساندبوكس ماجابوش أذونات وقت التشغيل.</string>
     <string name="external_no_requested_permissions">ملخص ساندبوكس ماجابوش طلبات أذونات وقت تشغيل؛ طلبات المانيفست ممكن تكون موجودة.</string>
-    <string name="external_suspicious_show">اعرض السلوك المشبوه اللي المزود علّم عليه (%1$d)</string>
-    <string name="external_suspicious_hide">اخفي السلوك المشبوه اللي المزود علّم عليه</string>
-    <string name="external_suspicious_empty">مفيش سلوك مشبوه المزود علّم عليه في الملخص. ده مش دليل على الأمان.</string>
+    <string name="external_suspicious_show">اعرض السلوك الخبيث أو المشبوه اللي المزود علّم عليه (%1$d)</string>
+    <string name="external_suspicious_hide">اخفي السلوك الخبيث أو المشبوه اللي المزود علّم عليه</string>
+    <string name="external_suspicious_empty">مفيش سلوك خبيث أو مشبوه المزود علّم عليه في الملخص. ده مش دليل على الأمان.</string>
     <string name="external_suspicious_unavailable">ماقدرناش نقيم السلوك المشبوه ديناميكياً.</string>
     <string name="external_status_completed">خلّص</string>
     <string name="external_status_queued">في الانتظار</string>
@@ -297,7 +298,7 @@
     <string name="error_external_timeout">الوقت خلص في التحليل الخارجي. مفيش نتيجة نهائية.</string>
     <string name="error_external_failed">المزود الخارجي ما قدرش يكمّل التحليل.</string>
     <string name="error_external_response">الخدمة الخارجية رجّعت رد مش صالح أو كبير أوي.</string>
-    <string name="error_external_apk_size">APK أكبر من حد الرفع لدى المزود الخارجي (32 ميغابايت). ما اترفّعش.</string>
+    <string name="error_external_apk_size">APK أكبر من حد الرفع لدى المزود (32 ميغابايت) أو المزود رفض الرفع. ماجابتناش نتيجة تحليل.</string>
     <string name="error_external_auth">مفتاح API الخارجي اترفض أو مافيش عنده صلاحية. راجع المفتاح وخطة المزود.</string>
     <string name="error_external_rate_limit">وصلنا لحد طلبات المزود الخارجي. استنى وجرب تاني.</string>
     <string name="error_external_not_found">المزود الخارجي ما لقاش التحليل أو الملف اللي اتبعت.</string>

@@ -214,12 +214,13 @@
     <string name="scan_source_external">محيط معزول عبر VirusTotal</string>
     <string name="scan_source_adb">محاكي محلي عبر ADB</string>
     <string name="local_details_heading">تفاصيل التحليل المحلي الثابت</string>
+    <string name="local_manifest_permissions_heading">أذونات المانيفست المطلوبة من التحليل المحلي</string>
     <string name="local_manifest_permissions_note">طلبات مانيفست فقط؛ لم يتم التحقق من منحها على هذا الجهاز.</string>
     <string name="external_scan_title">تحليل خارجي معزول اختياري</string>
     <string name="external_scan_description">يستخدم VirusTotal فقط بعد موافقتك الصريحة. قد يعرض نتائج المحركات و، عند توفره، السلوك في محيط معزول. لا يشغّل ملف APK على هاتفك.</string>
     <string name="external_api_key_hint">مفتاح VirusTotal API (في الذاكرة فقط)</string>
     <string name="external_api_key_note">مطلوب فقط لأزرار الفحص الخارجي. لا يتم حفظ المفتاح. لا تكتب كلمات مرور أو روابط خاصة.</string>
-    <string name="external_upload_consent">أوافق على إرسال هذا الرابط أو ملف APK وقيمته المشتقة إلى VirusTotal. قد يخزّن المزود البيانات المرسلة أو يشاركها وفق شروطه.</string>
+    <string name="external_upload_consent">أوافق على إرسال هذا الرابط أو ملف APK إلى VirusTotal و، لملف APK، قيمته المشتقة. قد يخزّن المزود البيانات المرسلة أو يشاركها وفق شروطه.</string>
     <string name="external_check_link">افحص الرابط عبر VirusTotal</string>
     <string name="external_choose_apk">ارفع APK للتحليل المعزول</string>
     <string name="external_analysis_heading">تحليل معزول خارجي</string>
@@ -242,9 +243,9 @@
     <string name="external_requested_permissions_note">طلبها المحيط، وليست بالضرورة مُنحت. لم يتم التحقق من حالة المنح.</string>
     <string name="external_requested_permissions_unavailable">لم يُرجع المحيط أذونات وقت التشغيل.</string>
     <string name="external_no_requested_permissions">لم يسجّل ملخص المحيط أي طلب أذونات وقت تشغيل؛ قد توجد طلبات في المانيفست.</string>
-    <string name="external_suspicious_show">عرض السلوك المشبوه الذي علّم عليه المزود (%1$d)</string>
-    <string name="external_suspicious_hide">إخفاء السلوك المشبوه الذي علّم عليه المزود</string>
-    <string name="external_suspicious_empty">لم يظهر سلوك مشبوه علّم عليه المزود في الملخص. هذا ليس دليلاً على الأمان.</string>
+    <string name="external_suspicious_show">عرض السلوك الخبيث أو المشبوه الذي علّم عليه المزود (%1$d)</string>
+    <string name="external_suspicious_hide">إخفاء السلوك الخبيث أو المشبوه الذي علّم عليه المزود</string>
+    <string name="external_suspicious_empty">لم يظهر سلوك خبيث أو مشبوه علّم عليه المزود في الملخص. هذا ليس دليلاً على الأمان.</string>
     <string name="external_suspicious_unavailable">تعذر تقييم السلوك المشبوه ديناميكياً.</string>
     <string name="external_status_completed">مكتمل</string>
     <string name="external_status_queued">في الانتظار</string>
@@ -297,7 +298,7 @@
     <string name="error_external_timeout">انتهت مهلة التحليل الخارجي. لم تُرجع نتيجة نهائية.</string>
     <string name="error_external_failed">تعذر على المزود الخارجي إكمال التحليل.</string>
     <string name="error_external_response">أرجعت الخدمة الخارجية استجابة غير صالحة أو كبيرة جداً.</string>
-    <string name="error_external_apk_size">يتجاوز ملف APK حد رفع المزود الخارجي البالغ 32 ميغابايت. لم يتم الرفع.</string>
+    <string name="error_external_apk_size">يتجاوز ملف APK حد رفع المزود البالغ 32 ميغابايت أو رفض المزود الرفع. لم تُرجع نتيجة تحليل.</string>
     <string name="error_external_auth">رُفض مفتاح API الخارجي أو ليس لديه صلاحية. تحقق من المفتاح وخطة المزود.</string>
     <string name="error_external_rate_limit">وصل مزود خارجي إلى حد الطلبات. انتظر وحاول مرة أخرى.</string>
     <string name="error_external_not_found">تعذر على المزود الخارجي العثور على التحليل أو الملف المقدم.</string>

@@ -214,12 +214,13 @@
     <string name="scan_source_external">External sandbox via VirusTotal</string>
     <string name="scan_source_adb">Local ADB emulator</string>
     <string name="local_details_heading">Local static analysis details</string>
+    <string name="local_manifest_permissions_heading">Local manifest requested permissions</string>
     <string name="local_manifest_permissions_note">Manifest requests only; grant status was not checked on this device.</string>
     <string name="external_scan_title">Optional isolated external analysis</string>
     <string name="external_scan_description">Uses VirusTotal only after explicit consent. It can return engine detections and, when available, sandbox behavior. It never executes the APK on your phone.</string>
     <string name="external_api_key_hint">VirusTotal API key (memory only)</string>
     <string name="external_api_key_note">Required only for the external buttons. The key is not saved. Do not enter passwords or private URLs.</string>
-    <string name="external_upload_consent">I consent to send this link or APK and its derived hash to VirusTotal. The provider may store or share submitted data according to its terms.</string>
+    <string name="external_upload_consent">I consent to send this link or APK to VirusTotal and, for an APK, its derived hash. The provider may store or share submitted data according to its terms.</string>
     <string name="external_check_link">Check link with VirusTotal</string>
     <string name="external_choose_apk">Upload APK for isolated analysis</string>
     <string name="external_analysis_heading">External isolated analysis</string>
@@ -242,9 +243,9 @@
     <string name="external_requested_permissions_note">Requested by the sandbox, not necessarily granted. Grant status was not checked.</string>
     <string name="external_requested_permissions_unavailable">Runtime permissions were not returned by the sandbox.</string>
     <string name="external_no_requested_permissions">The returned sandbox summary reported no runtime permission requests; manifest requests may still exist.</string>
-    <string name="external_suspicious_show">Show provider-flagged suspicious behavior (%1$d)</string>
-    <string name="external_suspicious_hide">Hide provider-flagged suspicious behavior</string>
-    <string name="external_suspicious_empty">No provider-flagged suspicious behavior appeared in the returned summary. This is not proof of safety.</string>
+    <string name="external_suspicious_show">Show provider-flagged malicious or suspicious behavior (%1$d)</string>
+    <string name="external_suspicious_hide">Hide provider-flagged malicious or suspicious behavior</string>
+    <string name="external_suspicious_empty">No provider-flagged malicious or suspicious behavior appeared in the returned summary. This is not proof of safety.</string>
     <string name="external_suspicious_unavailable">Suspicious behavior could not be assessed dynamically.</string>
     <string name="external_status_completed">Completed</string>
     <string name="external_status_queued">Queued</string>
@@ -297,7 +298,7 @@
     <string name="error_external_timeout">The external analysis timed out. No final result was obtained.</string>
     <string name="error_external_failed">The external provider could not complete the analysis.</string>
     <string name="error_external_response">The external service returned an invalid or oversized response.</string>
-    <string name="error_external_apk_size">The APK exceeds the external provider’s 32 MB upload limit. No upload was made.</string>
+    <string name="error_external_apk_size">The APK exceeds the provider’s 32 MB upload limit or the provider rejected the upload. No analysis result was obtained.</string>
     <string name="error_external_auth">The external API key was rejected or lacks permission. Check the key and provider plan.</string>
     <string name="error_external_rate_limit">The external provider rate limit was reached. Wait and try again.</string>
     <string name="error_external_not_found">The external provider could not find the submitted analysis or file.</string>

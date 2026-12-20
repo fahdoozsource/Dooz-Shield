@@ -504,6 +504,7 @@ class VirusTotalSandboxClient @Inject constructor() : ExternalSandboxClient {
             connection.connectTimeout = CONNECT_TIMEOUT_MS
             connection.readTimeout = READ_TIMEOUT_MS
             connection.useCaches = false
+            connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("x-apikey", apiKey)
             if (contentType != null) connection.setRequestProperty("Content-Type", contentType)

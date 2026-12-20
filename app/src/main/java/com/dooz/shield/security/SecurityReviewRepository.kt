@@ -317,12 +317,12 @@ class SecurityReviewRepository @Inject constructor(
         local: SecurityScanResult,
         analysis: ExternalSandboxAnalysis,
     ): SecurityScanResult {
-        val externalSuspicious = (analysis.suspiciousEngines ?: 0) > 0 ||
-            analysis.suspiciousBehavior.isNotEmpty()
+        val externalMalicious = ExternalAnalysisPolicy.hasMaliciousDetection(analysis)
+        val externalSuspicious = ExternalAnalysisPolicy.hasSuspiciousDetection(analysis)
         val verdict = when {
             local.report.verdict == Verdict.MALICIOUS -> Verdict.MALICIOUS
             local.report.verdict == Verdict.ERROR -> Verdict.ERROR
-            (analysis.maliciousEngines ?: 0) > 0 -> Verdict.MALICIOUS
+            externalMalicious -> Verdict.MALICIOUS
             analysis.error != null -> if (local.report.verdict == Verdict.SUSPICIOUS) {
                 Verdict.SUSPICIOUS
             } else {
@@ -349,7 +349,8 @@ class SecurityReviewRepository @Inject constructor(
             ),
             // Local details remain separate in the UI; external facts are in externalAnalysis.
             source = if (local.kind == ScanKind.APK &&
-                analysis.behaviorStatus == com.dooz.shield.common.ExternalBehaviorStatus.AVAILABLE
+                (analysis.behaviorStatus == com.dooz.shield.common.ExternalBehaviorStatus.AVAILABLE ||
+                    analysis.suspiciousBehavior.any { it.label == "sandbox_verdict" })
             ) {
                 ScanSource.EXTERNAL_SANDBOX
             } else {
