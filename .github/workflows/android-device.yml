@@ -2,6 +2,12 @@ name: android-device
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/android-device.yml
+      - app/src/androidTest/**
+      - app/build.gradle.kts
+      - gradle/libs.versions.toml
 
 permissions:
   contents: read
@@ -43,7 +49,9 @@ jobs:
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
       - name: Build debug and instrumentation APKs
         shell: bash
-        run: ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace
+        run: |
+          set -euo pipefail
+          ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace 2>&1 | tee build.log
       - name: Enable KVM
         shell: bash
         run: |
@@ -111,6 +119,18 @@ jobs:
               raise SystemExit(1)
           print(f"::notice::DOOZ_DEVICE_TESTS={tests}")
           PY
+      - name: Show device failure logs
+        if: always() && failure()
+        shell: bash
+        run: |
+          if [[ -f build.log ]]; then
+            echo '--- Gradle build log (last 200 lines) ---'
+            tail -n 200 build.log
+          fi
+          if [[ -f emulator.log ]]; then
+            echo '--- Emulator log (last 100 lines) ---'
+            tail -n 100 emulator.log
+          fi
       - name: Upload device test results
         if: always()
         uses: actions/upload-artifact@v4
