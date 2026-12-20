@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,9 +19,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -33,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,12 +49,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dooz.shield.R
+import com.dooz.shield.common.AppOrigin
 import com.dooz.shield.common.AppRiskItem
 import com.dooz.shield.common.PermissionAssessment
 import com.dooz.shield.common.PermissionReview
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.Verdict
+
+private enum class ShieldTab {
+    HOME,
+    SCAN,
+    APPS,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,7 +70,9 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
     val appScan by viewModel.appScan.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val error by viewModel.error.collectAsState()
+    var selectedTab by remember { mutableStateOf(ShieldTab.HOME) }
     var link by rememberSaveable { mutableStateOf("") }
+    var networkConsent by rememberSaveable { mutableStateOf(false) }
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri -> uri?.let(viewModel::scanApk) },
@@ -93,53 +107,175 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 ),
             )
         },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = selectedTab == ShieldTab.HOME,
+                    onClick = { selectedTab = ShieldTab.HOME },
+                    icon = {
+                        Icon(painterResource(R.drawable.ic_shield), contentDescription = null)
+                    },
+                    label = { Text(stringResource(R.string.tab_home)) },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == ShieldTab.SCAN,
+                    onClick = { selectedTab = ShieldTab.SCAN },
+                    icon = {
+                        Icon(painterResource(R.drawable.ic_privacy), contentDescription = null)
+                    },
+                    label = { Text(stringResource(R.string.tab_scan)) },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == ShieldTab.APPS,
+                    onClick = { selectedTab = ShieldTab.APPS },
+                    icon = {
+                        Icon(painterResource(R.drawable.ic_battery), contentDescription = null)
+                    },
+                    label = { Text(stringResource(R.string.tab_apps)) },
+                )
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item { HeroCard() }
-            if (error) item { ErrorCard() }
-            item {
-                LinkCard(
-                    link = link,
-                    busy = busy,
-                    result = results.firstOrNull { it.kind == ScanKind.LINK },
-                    onLinkChange = { link = it },
-                    onCheck = { viewModel.checkLink(link) },
-                )
-            }
-            item {
-                ApkCard(
-                    busy = busy,
-                    result = results.firstOrNull { it.kind == ScanKind.APK },
-                    onChooseApk = {
-                        apkPicker.launch(
-                            arrayOf(
-                                "application/vnd.android.package-archive",
-                                "application/octet-stream",
-                            ),
-                        )
-                    },
-                )
-            }
-            item {
-                PermissionsCard(
-                    appScan = appScan,
-                    busy = busy,
-                    onScan = viewModel::refreshAppRisks,
-                )
-            }
-            val scan = appScan
-            if (scan != null && scan.error == null && scan.risks.isNotEmpty()) {
-                items(scan.risks, key = { it.packageName }) { risk ->
-                    AppRiskItemCard(risk, viewModel::openAppSettings)
+        when (selectedTab) {
+            ShieldTab.HOME -> HomeContent(
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                onOpenScan = { selectedTab = ShieldTab.SCAN },
+                onOpenApps = { selectedTab = ShieldTab.APPS },
+            )
+            ShieldTab.SCAN -> ScanContent(
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                link = link,
+                networkConsent = networkConsent,
+                results = results,
+                busy = busy,
+                error = error,
+                onLinkChange = { link = it },
+                onNetworkConsentChange = { networkConsent = it },
+                onCheckLink = { viewModel.checkLink(link, networkConsent) },
+                onChooseApk = {
+                    apkPicker.launch(
+                        arrayOf(
+                            "application/vnd.android.package-archive",
+                            "application/octet-stream",
+                        ),
+                    )
+                },
+            )
+            ShieldTab.APPS -> AppsContent(
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                appScan = appScan,
+                busy = busy,
+                onScan = viewModel::refreshAppRisks,
+                onOpenSettings = viewModel::openAppSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeContent(
+    modifier: Modifier,
+    onOpenScan: () -> Unit,
+    onOpenApps: () -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item { HeroCard() }
+        item {
+            SectionCard(
+                title = stringResource(R.string.home_actions_title),
+                description = stringResource(R.string.home_actions_description),
+            ) {
+                Button(onClick = onOpenScan, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.home_scan_action))
+                }
+                OutlinedButton(onClick = onOpenApps, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.home_apps_action))
                 }
             }
-            item { LimitationsCard() }
         }
+        item { LimitationsCard() }
+    }
+}
+
+@Composable
+private fun ScanContent(
+    modifier: Modifier,
+    link: String,
+    networkConsent: Boolean,
+    results: List<SecurityScanResult>,
+    busy: Boolean,
+    error: Boolean,
+    onLinkChange: (String) -> Unit,
+    onNetworkConsentChange: (Boolean) -> Unit,
+    onCheckLink: () -> Unit,
+    onChooseApk: () -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            SectionCard(
+                title = stringResource(R.string.scan_page_title),
+                description = stringResource(R.string.scan_page_description),
+            )
+        }
+        if (error) item { ErrorCard() }
+        item {
+            LinkCard(
+                link = link,
+                networkConsent = networkConsent,
+                busy = busy,
+                result = results.firstOrNull { it.kind == ScanKind.LINK },
+                onLinkChange = onLinkChange,
+                onNetworkConsentChange = onNetworkConsentChange,
+                onCheck = onCheckLink,
+            )
+        }
+        item {
+            ApkCard(
+                busy = busy,
+                result = results.firstOrNull { it.kind == ScanKind.APK },
+                onChooseApk = onChooseApk,
+            )
+        }
+        item { LimitationsCard() }
+    }
+}
+
+@Composable
+private fun AppsContent(
+    modifier: Modifier,
+    appScan: com.dooz.shield.common.AppPermissionScan?,
+    busy: Boolean,
+    onScan: () -> Unit,
+    onOpenSettings: (String) -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            PermissionsCard(
+                appScan = appScan,
+                busy = busy,
+                onScan = onScan,
+            )
+        }
+        val scan = appScan
+        if (scan != null && scan.error == null) {
+            items(scan.apps.ifEmpty { scan.risks }, key = { it.packageName }) { risk ->
+                AppRiskItemCard(risk, onOpenSettings)
+            }
+        }
+        item { LimitationsCard() }
     }
 }
 
@@ -195,7 +331,7 @@ private fun HeroCard() {
 private fun SectionCard(
     title: String,
     description: String,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit = {},
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(
@@ -216,9 +352,11 @@ private fun SectionCard(
 @Composable
 private fun LinkCard(
     link: String,
+    networkConsent: Boolean,
     busy: Boolean,
     result: SecurityScanResult?,
     onLinkChange: (String) -> Unit,
+    onNetworkConsentChange: (Boolean) -> Unit,
     onCheck: () -> Unit,
 ) {
     SectionCard(
@@ -233,14 +371,28 @@ private fun LinkCard(
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(
+                checked = networkConsent,
+                onCheckedChange = onNetworkConsentChange,
+            )
+            Text(
+                stringResource(R.string.link_network_consent),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+        }
         Button(
             onClick = onCheck,
             enabled = !busy && link.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                if (busy) stringResource(R.string.action_working)
-                else stringResource(R.string.action_check_link),
+                when {
+                    busy -> stringResource(R.string.action_working)
+                    networkConsent -> stringResource(R.string.action_check_link_network)
+                    else -> stringResource(R.string.action_check_link)
+                },
             )
         }
         result?.let { ScanResultCard(it) }
@@ -309,7 +461,7 @@ private fun PermissionsCard(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (scan.risks.isEmpty()) {
+                if (scan.apps.isEmpty() && scan.risks.isEmpty()) {
                     Text(
                         stringResource(R.string.permissions_empty),
                         style = MaterialTheme.typography.bodySmall,
@@ -337,10 +489,8 @@ private fun AppRiskItemCard(
     risk: AppRiskItem,
     onOpenSettings: (String) -> Unit,
 ) {
+    var expanded by rememberSaveable(risk.packageName) { mutableStateOf(false) }
     var showOther by rememberSaveable(risk.packageName) { mutableStateOf(false) }
-    val reviews = risk.reviews.ifEmpty {
-        risk.permissions.map { PermissionReview(it, PermissionAssessment.REVIEW) }
-    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -357,42 +507,82 @@ private fun AppRiskItemCard(
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(appOriginLabel(risk.origin), style = MaterialTheme.typography.bodySmall)
+            if (risk.installSource != null) {
+                Text(
+                    stringResource(R.string.app_install_source_format, risk.installSource),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    stringResource(R.string.app_install_source_unknown),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
-                stringResource(R.string.permission_review_count, reviews.size),
+                stringResource(R.string.permission_review_count, risk.reviews.size),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
             )
-            reviews.forEach { review -> PermissionReviewRow(review) }
-            if (risk.otherPermissions.isNotEmpty()) {
-                TextButton(
-                    onClick = { showOther = !showOther },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        if (showOther) stringResource(R.string.hide_other_permissions)
-                        else stringResource(
-                            R.string.show_other_permissions,
-                            risk.otherPermissions.size,
-                        ),
-                    )
-                }
-                if (showOther) {
-                    Text(
-                        stringResource(R.string.other_permissions_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    risk.otherPermissions.forEach { review -> PermissionReviewRow(review) }
-                }
-            }
-            OutlinedButton(
-                onClick = { onOpenSettings(risk.packageName) },
+            Text(
+                stringResource(R.string.app_granted_count, risk.grantedPermissions.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = { expanded = !expanded },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(R.string.open_app_settings))
+                Text(
+                    if (expanded) stringResource(R.string.app_hide_details)
+                    else stringResource(R.string.app_view_details),
+                )
+            }
+            if (expanded) {
+                if (risk.reviews.isEmpty() && risk.otherPermissions.isEmpty()) {
+                    Text(stringResource(R.string.app_no_permissions))
+                }
+                risk.reviews.forEach { review -> PermissionReviewRow(review) }
+                if (risk.otherPermissions.isNotEmpty()) {
+                    TextButton(
+                        onClick = { showOther = !showOther },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (showOther) stringResource(R.string.hide_other_permissions)
+                            else stringResource(
+                                R.string.show_other_permissions,
+                                risk.otherPermissions.size,
+                            ),
+                        )
+                    }
+                    if (showOther) {
+                        Text(
+                            stringResource(R.string.other_permissions_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        risk.otherPermissions.forEach { review -> PermissionReviewRow(review) }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { onOpenSettings(risk.packageName) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.open_app_settings))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun appOriginLabel(origin: AppOrigin): String = when (origin) {
+    AppOrigin.SYSTEM -> stringResource(R.string.app_origin_system)
+    AppOrigin.USER -> stringResource(R.string.app_origin_user)
+    AppOrigin.UNKNOWN -> stringResource(R.string.app_origin_unknown)
 }
 
 @Composable
@@ -420,6 +610,15 @@ private fun PermissionReviewRow(review: PermissionReview) {
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
+            when (review.granted) {
+                true -> stringResource(R.string.permission_granted)
+                false -> stringResource(R.string.permission_not_granted)
+                null -> stringResource(R.string.permission_grant_unknown)
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
             permissionAssessmentLabel(review.assessment),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
@@ -439,6 +638,7 @@ private fun PermissionReviewRow(review: PermissionReview) {
 
 @Composable
 private fun ScanResultCard(result: SecurityScanResult) {
+    var showPermissions by rememberSaveable(result.subject) { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -450,10 +650,7 @@ private fun ScanResultCard(result: SecurityScanResult) {
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
-            Text(
-                result.subject,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(result.subject, style = MaterialTheme.typography.bodyMedium)
             Text(
                 resultHeadline(result),
                 style = MaterialTheme.typography.titleMedium,
@@ -467,10 +664,25 @@ private fun ScanResultCard(result: SecurityScanResult) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(detail.value, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (result.permissionReviews.isNotEmpty() || result.otherPermissions.isNotEmpty()) {
+                TextButton(
+                    onClick = { showPermissions = !showPermissions },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        detail.value,
-                        style = MaterialTheme.typography.bodyMedium,
+                        if (showPermissions) stringResource(R.string.hide_requested_permissions)
+                        else stringResource(
+                            R.string.show_requested_permissions,
+                            result.permissionReviews.size + result.otherPermissions.size,
+                        ),
                     )
+                }
+                if (showPermissions) {
+                    result.permissionReviews.forEach { review -> PermissionReviewRow(review) }
+                    result.otherPermissions.forEach { review -> PermissionReviewRow(review) }
                 }
             }
             result.report.evidence.forEach { code ->
@@ -493,24 +705,20 @@ private fun resultHeadline(result: SecurityScanResult): String {
             stringResource(R.string.result_link_invalid)
         result.kind == ScanKind.LINK && evidence.contains("LOCAL_DOMAIN_DENYLIST_MATCH") ->
             verdictLabel(result.report.verdict)
+        result.kind == ScanKind.LINK && evidence.contains("LINK_NETWORK_INCOMPLETE") ->
+            stringResource(R.string.result_link_network_incomplete)
+        result.kind == ScanKind.LINK && evidence.contains("LINK_NETWORK_INSPECTED") &&
+            result.report.verdict == Verdict.SUSPICIOUS -> verdictLabel(Verdict.SUSPICIOUS)
+        result.kind == ScanKind.LINK && evidence.contains("LINK_NETWORK_INSPECTED") ->
+            stringResource(R.string.result_link_network_checked)
         result.kind == ScanKind.LINK -> stringResource(R.string.result_link_checked)
         result.kind == ScanKind.APK && evidence.contains("INVALID_APK_STRUCTURE") ->
             stringResource(R.string.result_apk_invalid)
+        result.kind == ScanKind.APK && evidence.contains("APK_STATIC_INDICATORS_REVIEW") ->
+            stringResource(R.string.result_apk_static_review)
         result.kind == ScanKind.APK && evidence.contains("APK_STRUCTURE_CHECK_ONLY") ->
             stringResource(R.string.result_apk_checked)
         else -> verdictLabel(result.report.verdict)
-    }
-}
-
-@Composable
-private fun EmptyResultsCard() {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Text(
-            stringResource(R.string.results_empty),
-            modifier = Modifier.padding(18.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -570,6 +778,7 @@ private fun verdictColor(verdict: Verdict): Color = when (verdict) {
 private fun permissionLabel(permission: String): String = when (shortPermission(permission)) {
     "CAMERA" -> stringResource(R.string.permission_camera)
     "RECORD_AUDIO" -> stringResource(R.string.permission_microphone)
+    "INTERNET" -> stringResource(R.string.permission_internet)
     "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION" ->
         stringResource(R.string.permission_location)
     "READ_CONTACTS", "WRITE_CONTACTS", "GET_ACCOUNTS" -> stringResource(R.string.permission_contacts)
@@ -598,6 +807,7 @@ private fun permissionLabel(permission: String): String = when (shortPermission(
 private fun permissionPurpose(permission: String): String = when (shortPermission(permission)) {
     "CAMERA" -> stringResource(R.string.permission_purpose_camera)
     "RECORD_AUDIO" -> stringResource(R.string.permission_purpose_microphone)
+    "INTERNET" -> stringResource(R.string.permission_purpose_internet)
     "ACCESS_BACKGROUND_LOCATION" -> stringResource(R.string.permission_purpose_background_location)
     "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION" -> stringResource(R.string.permission_purpose_location)
     "READ_CONTACTS", "WRITE_CONTACTS", "GET_ACCOUNTS" -> stringResource(R.string.permission_purpose_contacts)
@@ -655,10 +865,21 @@ private fun evidenceLabel(code: String): String = when (code) {
     "LINK_REPUTATION_NOT_CHECKED" -> stringResource(R.string.evidence_link_reputation_not_checked)
     "INVALID_LINK_SYNTAX" -> stringResource(R.string.evidence_invalid_link_syntax)
     "LOCAL_DOMAIN_DENYLIST_MATCH" -> stringResource(R.string.evidence_local_domain_denylist_match)
+    "LINK_NETWORK_INSPECTED" -> stringResource(R.string.evidence_link_network_inspected)
+    "LINK_NETWORK_INCOMPLETE" -> stringResource(R.string.evidence_link_network_incomplete)
+    "LINK_NETWORK_NOT_ATTEMPTED" -> stringResource(R.string.evidence_link_network_not_attempted)
+    "LINK_INVALID_URL", "LINK_INVALID_REDIRECT" -> stringResource(R.string.error_invalid_link_network)
+    "LINK_HOST_UNREACHABLE" -> stringResource(R.string.error_link_host_unreachable)
+    "LINK_TLS_ERROR" -> stringResource(R.string.error_link_tls)
+    "LINK_NETWORK_TIMEOUT" -> stringResource(R.string.error_link_timeout)
+    "LINK_REDIRECT_LIMIT" -> stringResource(R.string.error_link_redirect_limit)
+    "LINK_NETWORK_ERROR" -> stringResource(R.string.error_link_network)
     "APK_STRUCTURE_CHECK_ONLY" -> stringResource(R.string.evidence_apk_structure_only)
+    "APK_STATIC_INDICATORS_REVIEW" -> stringResource(R.string.evidence_apk_static_indicators)
     "INVALID_APK_STRUCTURE" -> stringResource(R.string.evidence_invalid_apk_structure)
     "APK_FILE_TOO_LARGE" -> stringResource(R.string.evidence_apk_too_large)
     "APK_READ_ERROR", "APK_INPUT_ERROR" -> stringResource(R.string.evidence_apk_read_error)
     "KNOWN_BAD_HASH_MATCH" -> stringResource(R.string.evidence_known_bad_hash)
+    "ISOLATED_APK_EXECUTION_REQUIRED" -> stringResource(R.string.evidence_isolated_apk_required)
     else -> stringResource(R.string.evidence_generic)
 }

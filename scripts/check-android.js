@@ -62,7 +62,13 @@ for (const file of await kotlinFiles('app/src')) {
 
 const manifest = await readFile(path.join(root, 'app/src/main/AndroidManifest.xml'), 'utf8');
 if (!manifest.includes('android:supportsRtl="true"')) errors.push('Manifest must support RTL');
-if (/<uses-permission\b/.test(manifest)) errors.push('Phase 1 manifest must not declare permissions');
+const declaredPermissions = [...manifest.matchAll(/<uses-permission\s+android:name="([^"]+)"/g)]
+  .map((match) => match[1]);
+for (const permission of declaredPermissions) {
+  if (permission !== 'android.permission.INTERNET') {
+    errors.push(`Unexpected manifest permission: ${permission}`);
+  }
+}
 for (const forbidden of ['MANAGE_EXTERNAL_STORAGE', 'QUERY_ALL_PACKAGES', 'BIND_ACCESSIBILITY_SERVICE']) {
   if (manifest.includes(forbidden)) errors.push(`Forbidden permission: ${forbidden}`);
 }
@@ -71,5 +77,5 @@ if (errors.length) {
   console.error(errors.join('\n'));
   process.exitCode = 1;
 } else {
-  console.log(`Android checks passed: ${english.size} strings × 3 locales; RTL and minimal-permission manifest verified.`);
+  console.log(`Android checks passed: ${english.size} strings × 3 locales; RTL and INTERNET-only manifest verified.`);
 }

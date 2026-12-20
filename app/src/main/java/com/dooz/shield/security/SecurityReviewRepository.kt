@@ -1,14 +1,17 @@
 package com.dooz.shield.security
 
 import android.content.Context
+import android.content.pm.ComponentInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import com.dooz.shield.R
 import com.dooz.shield.agents.DerAgent
 import com.dooz.shield.agents.SaqrAgent
 import com.dooz.shield.common.AgentId
 import com.dooz.shield.common.AgentReport
+import com.dooz.shield.common.AppCategory
 import com.dooz.shield.common.EventType
 import com.dooz.shield.common.ScanDetail
 import com.dooz.shield.common.SecurityScanResult
@@ -26,7 +29,7 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** User-initiated local checks. No network request or cross-app mutation is performed. */
+/** User-initiated checks. Network access requires an explicit caller consent flag. */
 @Singleton
 class SecurityReviewRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -34,8 +37,12 @@ class SecurityReviewRepository @Inject constructor(
     private val saqrAgent: SaqrAgent,
     private val apkInspector: ApkInspector,
     private val androidScanner: AndroidSecurityScanner,
+    private val linkNetworkInspector: LinkNetworkInspector = LinkNetworkInspector(),
 ) {
-    suspend fun checkLink(value: String): SecurityScanResult {
+    suspend fun checkLink(
+        value: String,
+        inspectNetwork: Boolean = false,
+    ): SecurityScanResult {
         val url = value.trim()
         val report = derAgent.process(
             ShieldEvent(
@@ -54,11 +61,37 @@ class SecurityReviewRepository @Inject constructor(
         } else {
             report
         }
+        val validLink = isValidHttpLink(url)
+        val network = if (inspectNetwork && validLink) {
+            linkNetworkInspector.inspect(url)
+        } else {
+            null
+        }
+        val finalReport = when {
+            network != null && network.error != null -> adjusted.copy(
+                verdict = if (adjusted.verdict == Verdict.SUSPICIOUS) {
+                    Verdict.SUSPICIOUS
+                } else {
+                    Verdict.DEFERRED
+                },
+                action = "REVIEW",
+                evidence = (
+                    adjusted.evidence + network.error + "LINK_NETWORK_INCOMPLETE"
+                    ).distinct(),
+            )
+            network != null -> networkReport(adjusted, network)
+            inspectNetwork && !validLink -> adjusted.copy(
+                verdict = Verdict.SUSPICIOUS,
+                action = "GUIDE",
+                evidence = (adjusted.evidence + "LINK_NETWORK_NOT_ATTEMPTED").distinct(),
+            )
+            else -> adjusted
+        }
         return SecurityScanResult(
             kind = ScanKind.LINK,
             subject = url,
-            report = adjusted,
-            details = linkDetails(url),
+            report = finalReport,
+            details = linkDetails(url, network, inspectNetwork),
         )
     }
 
@@ -94,10 +127,12 @@ class SecurityReviewRepository @Inject constructor(
         } else {
             "INVALID_APK_STRUCTURE"
         }
+        val hasStaticIndicators = inspection.staticIndicators.isNotEmpty()
         val verdict = when {
             baseReport.verdict == Verdict.MALICIOUS -> Verdict.MALICIOUS
             baseReport.verdict == Verdict.ERROR -> Verdict.ERROR
-            !inspection.structureValid || baseReport.verdict == Verdict.SUSPICIOUS -> Verdict.SUSPICIOUS
+            !inspection.structureValid || baseReport.verdict == Verdict.SUSPICIOUS ||
+                hasStaticIndicators -> Verdict.SUSPICIOUS
             else -> Verdict.DEFERRED
         }
         val report = baseReport.copy(
@@ -106,15 +141,21 @@ class SecurityReviewRepository @Inject constructor(
             confidence = if (verdict == Verdict.DEFERRED) 0.35f else baseReport.confidence,
             evidence = (
                 baseReport.evidence.filterNot { it == "LOCAL_HASH_CHECK_ONLY" } +
-                    structureEvidence
-                ).distinct(),
+                    structureEvidence +
+                    if (hasStaticIndicators) "APK_STATIC_INDICATORS_REVIEW" else ""
+                ).filter { it.isNotBlank() }.distinct(),
         )
         val metadata = if (inspection.structureValid) readPackageMetadata(uri) else null
+        val reviews = metadata?.requestedPermissions?.map {
+            PermissionReviewPolicy.review(it, AppCategory.UNDEFINED)
+        }.orEmpty()
         SecurityScanResult(
             kind = ScanKind.APK,
             subject = fileName,
             report = report,
             details = apkDetails(inspection, metadata),
+            permissionReviews = reviews.filter { PermissionReviewPolicy.isSensitive(it.permission) },
+            otherPermissions = reviews.filterNot { PermissionReviewPolicy.isSensitive(it.permission) },
         )
     }
 
@@ -122,7 +163,30 @@ class SecurityReviewRepository @Inject constructor(
 
     fun openAppSettings(packageName: String) = androidScanner.openAppSettings(packageName)
 
-    private fun linkDetails(value: String): List<ScanDetail> {
+    private fun networkReport(
+        adjusted: AgentReport,
+        network: LinkNetworkInspection,
+    ): AgentReport {
+        val verdict = when {
+            adjusted.verdict == Verdict.SUSPICIOUS || adjusted.verdict == Verdict.MALICIOUS ->
+                adjusted.verdict
+            network.indicators.isNotEmpty() -> Verdict.SUSPICIOUS
+            else -> Verdict.DEFERRED
+        }
+        return adjusted.copy(
+            verdict = verdict,
+            action = "REVIEW",
+            evidence = (
+                adjusted.evidence + "LINK_NETWORK_INSPECTED" + network.indicators
+                ).distinct(),
+        )
+    }
+
+    private fun linkDetails(
+        value: String,
+        network: LinkNetworkInspection?,
+        networkRequested: Boolean,
+    ): List<ScanDetail> {
         val details = mutableListOf<ScanDetail>()
         val uri = runCatching { URI(value) }.getOrNull()
         val scheme = uri?.scheme?.lowercase().orEmpty()
@@ -155,10 +219,61 @@ class SecurityReviewRepository @Inject constructor(
                 )
             }
         }
+        if (!networkRequested) {
+            details += ScanDetail(
+                label = text(R.string.detail_network_scope),
+                value = text(R.string.detail_no_network_request),
+            )
+            return details
+        }
+        if (network == null) {
+            details += ScanDetail(
+                label = text(R.string.detail_network_scope),
+                value = text(R.string.detail_network_not_attempted),
+            )
+            return details
+        }
         details += ScanDetail(
-            label = text(R.string.detail_network_scope),
-            value = text(R.string.detail_no_network_request),
+            label = text(R.string.detail_network_status),
+            value = text(
+                if (network.error == null) R.string.detail_network_completed
+                else R.string.detail_network_failed,
+            ),
         )
+        network.finalUrl?.let {
+            details += ScanDetail(text(R.string.detail_final_url), it)
+        }
+        network.statusCode?.let {
+            details += ScanDetail(text(R.string.detail_http_status), it.toString())
+        }
+        details += ScanDetail(text(R.string.detail_redirects), network.redirectCount.toString())
+        network.tlsCipher?.let {
+            details += ScanDetail(text(R.string.detail_tls_cipher), it)
+        }
+        network.contentType?.let {
+            details += ScanDetail(text(R.string.detail_content_type), it)
+        }
+        if (network.attempted && network.error == null) {
+            details += ScanDetail(
+                label = text(R.string.detail_content_bytes),
+                value = context.getString(R.string.detail_bytes, network.contentBytesRead.toLong()),
+            )
+            if (network.contentTruncated) {
+                details += ScanDetail(
+                    label = text(R.string.detail_content_scope),
+                    value = text(R.string.detail_content_truncated),
+                )
+            }
+        }
+        if (network.indicators.isNotEmpty()) {
+            details += ScanDetail(
+                label = text(R.string.detail_network_indicators),
+                value = network.indicators.joinToString("\n") { networkIndicatorText(it) },
+            )
+        }
+        network.error?.let {
+            details += ScanDetail(text(R.string.detail_network_error), networkErrorText(it))
+        }
         return details
     }
 
@@ -180,6 +295,18 @@ class SecurityReviewRepository @Inject constructor(
                 ),
             ),
         )
+        if (inspection.dexEntryCount > 0) {
+            details += ScanDetail(
+                label = text(R.string.detail_dex_entries),
+                value = inspection.dexEntryCount.toString(),
+            )
+        }
+        if (inspection.signatureEntryCount > 0) {
+            details += ScanDetail(
+                label = text(R.string.detail_signature_files),
+                value = inspection.signatureEntryCount.toString(),
+            )
+        }
         if (inspection.structureValid) {
             if (metadata == null) {
                 details += ScanDetail(
@@ -194,17 +321,33 @@ class SecurityReviewRepository @Inject constructor(
                     label = text(R.string.detail_requested_permission_count),
                     value = metadata.requestedPermissions.size.toString(),
                 )
-                if (metadata.requestedPermissions.isNotEmpty()) {
-                    details += ScanDetail(
-                        label = text(R.string.detail_requested_permissions),
-                        value = metadata.requestedPermissions.joinToString("\n"),
-                    )
-                }
+                details += ScanDetail(
+                    label = text(R.string.detail_signature_count),
+                    value = metadata.signatureCount.toString(),
+                )
+                details += ScanDetail(
+                    label = text(R.string.detail_exported_components),
+                    value = context.getString(
+                        R.string.detail_exported_components_format,
+                        metadata.exportedComponentCount,
+                        metadata.componentCount,
+                    ),
+                )
             }
+        }
+        if (inspection.staticIndicators.isNotEmpty()) {
+            details += ScanDetail(
+                label = text(R.string.detail_static_indicators),
+                value = inspection.staticIndicators.joinToString("\n") { apkIndicatorText(it) },
+            )
         }
         details += ScanDetail(
             label = text(R.string.detail_apk_scope),
-            value = text(R.string.detail_apk_not_executed),
+            value = text(R.string.detail_apk_static_scope),
+        )
+        details += ScanDetail(
+            label = text(R.string.detail_dynamic_analysis),
+            value = text(R.string.detail_apk_dynamic_required),
         )
         return details
     }
@@ -223,13 +366,34 @@ class SecurityReviewRepository @Inject constructor(
                     if (!copyLimited(source, target, ApkInspector.DEFAULT_MAX_BYTES)) return null
                 }
             }
+            val signatureFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val flags = PackageManager.GET_PERMISSIONS or
+                PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or
+                PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS or signatureFlag
             val info = context.packageManager.getPackageArchiveInfo(
                 temporary.absolutePath,
-                PackageManager.GET_PERMISSIONS,
+                flags,
             ) ?: return null
+            val components = mutableListOf<ComponentInfo>()
+            info.activities?.let(components::addAll)
+            info.services?.let(components::addAll)
+            info.receivers?.let(components::addAll)
+            info.providers?.let(components::addAll)
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners.orEmpty()
+            } else {
+                info.signatures.orEmpty()
+            }
             return ApkPackageMetadata(
                 packageName = info.packageName,
                 requestedPermissions = info.requestedPermissions.orEmpty().toList(),
+                signatureCount = signatures.size,
+                componentCount = components.size,
+                exportedComponentCount = components.count { it.exported },
             )
         } catch (_: Exception) {
             return null
@@ -272,11 +436,56 @@ class SecurityReviewRepository @Inject constructor(
         ),
     )
 
+    private fun isValidHttpLink(value: String): Boolean {
+        val uri = runCatching { URI(value) }.getOrNull() ?: return false
+        return uri.host?.isNotBlank() == true && uri.scheme?.lowercase() in setOf("http", "https")
+    }
+
+    private fun networkErrorText(code: String): String = text(
+        when (code) {
+            "LINK_INVALID_URL", "LINK_INVALID_REDIRECT" -> R.string.error_invalid_link_network
+            "LINK_HOST_UNREACHABLE" -> R.string.error_link_host_unreachable
+            "LINK_TLS_ERROR" -> R.string.error_link_tls
+            "LINK_NETWORK_TIMEOUT" -> R.string.error_link_timeout
+            "LINK_REDIRECT_LIMIT" -> R.string.error_link_redirect_limit
+            else -> R.string.error_link_network
+        },
+    )
+
+    private fun networkIndicatorText(code: String): String = text(
+        when (code) {
+            "LINK_SCRIPT_CONTENT" -> R.string.indicator_link_script
+            "LINK_CREDENTIAL_FIELDS" -> R.string.indicator_link_credentials
+            "LINK_EXECUTABLE_DOWNLOAD" -> R.string.indicator_link_executable
+            "LINK_REDIRECT_CHAIN" -> R.string.indicator_link_redirects
+            "LINK_INSECURE_HTTP" -> R.string.indicator_link_insecure_http
+            "LINK_HTTP_ERROR" -> R.string.indicator_link_http_error
+            else -> R.string.evidence_generic
+        },
+    )
+
+    private fun apkIndicatorText(code: String): String = text(
+        when (code) {
+            "APK_DEX_ACCESSIBILITY_REFERENCE" -> R.string.indicator_apk_accessibility
+            "APK_DEX_DYNAMIC_CODE_LOADING" -> R.string.indicator_apk_dynamic_loading
+            "APK_DEX_COMMAND_EXECUTION" -> R.string.indicator_apk_command_execution
+            "APK_DEX_BOOT_RECEIVER" -> R.string.indicator_apk_boot_receiver
+            "APK_DEX_DEVICE_ADMIN_REFERENCE" -> R.string.indicator_apk_device_admin
+            "APK_PRIVILEGED_PACKAGE_VISIBILITY" -> R.string.indicator_apk_package_visibility
+            "APK_BROAD_STORAGE_PERMISSION" -> R.string.indicator_apk_broad_storage
+            "APK_INSTALL_PACKAGES_PERMISSION" -> R.string.indicator_apk_install_packages
+            else -> R.string.evidence_generic
+        },
+    )
+
     private fun text(id: Int): String = context.getString(id)
 
     private data class ApkPackageMetadata(
         val packageName: String?,
         val requestedPermissions: List<String>,
+        val signatureCount: Int,
+        val componentCount: Int,
+        val exportedComponentCount: Int,
     )
 
     private fun displayName(uri: Uri): String {

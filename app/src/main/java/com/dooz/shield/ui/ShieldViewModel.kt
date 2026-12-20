@@ -30,11 +30,11 @@ class ShieldViewModel @Inject constructor(
     private val _error = MutableStateFlow(false)
     val error: StateFlow<Boolean> = _error
 
-    fun checkLink(value: String) {
+    fun checkLink(value: String, inspectNetwork: Boolean = false) {
         val url = value.trim()
         if (url.isBlank()) return
         runScan {
-            val result = repository.checkLink(url)
+            val result = repository.checkLink(url, inspectNetwork)
             _results.update { current -> (listOf(result) + current).take(50) }
         }
     }
