@@ -15,7 +15,7 @@
     <string name="action_apk_description">Choose a file from your device. Its size and APK structure are checked locally; this is not a full virus scan.</string>
     <string name="action_choose_apk">Choose an APK</string>
     <string name="action_permissions_title">Review app permissions</string>
-    <string name="action_permissions_description">Reviews sensitive requested permissions in apps visible to Android and opens each app's settings.</string>
+    <string name="action_permissions_description">Reviews sensitive requested permissions in apps visible to Android and opens the settings screen for each app.</string>
     <string name="action_scan_permissions">Start review</string>
     <string name="permissions_scanned">%1$d visible apps reviewed • %2$d need review</string>
     <string name="permissions_empty">No sensitive requested permissions were found in the visible apps. This does not mean every app is safe.</string>
