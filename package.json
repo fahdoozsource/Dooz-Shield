@@ -1,0 +1,23 @@
+{
+  "name": "dooz-shield-pro",
+  "version": "0.1.0",
+  "description": "Event-driven mobile security and privacy shield reference implementation with a bilingual modern UI.",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node platform/shared/server.js",
+    "start": "node platform/shared/server.js",
+    "test": "node --test",
+    "test:localization": "node --test tests/localization/*.test.js",
+    "test:simulation": "node --test tests/simulation/*.test.js",
+    "i18n:validate": "node i18n/validation/validate.js",
+    "check": "node scripts/check.js",
+    "check:android": "node scripts/check-android.js",
+    "benchmark": "node tests/benchmarks/benchmark.js",
+    "benchmark:ci": "node tests/benchmarks/benchmark.js --iterations=20 --idle-ms=100"
+  }
+}

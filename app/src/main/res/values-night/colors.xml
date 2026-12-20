@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dooz_primary">#72D6BD</color>
+    <color name="dooz_primary_dark">#A7E8D7</color>
+    <color name="dooz_secondary">#B9A7FF</color>
+    <color name="dooz_background">#101715</color>
+    <color name="dooz_surface">#19231F</color>
+    <color name="dooz_on_background">#ECF5F1</color>
+    <color name="dooz_launcher_background">#0E4F45</color>
+</resources>

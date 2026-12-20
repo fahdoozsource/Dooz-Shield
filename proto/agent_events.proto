@@ -1,0 +1,197 @@
+syntax = "proto3";
+
+package dooz.shield.v1;
+
+// Versioned transport contract for the reference event-driven architecture.
+// Timestamps are Unix milliseconds; latency is measured in microseconds.
+
+enum AgentId {
+  AGENT_ID_UNSPECIFIED = 0;
+  MANAGER = 1;
+  PURIFIER = 2;
+  SAQR = 3;
+  DER = 4;
+  KASHEF = 5;
+  BAHETH = 6;
+}
+
+enum LifecycleState {
+  LIFECYCLE_STATE_UNSPECIFIED = 0;
+  SLEEPING = 1;
+  WAKING = 2;
+  ACTIVE = 3;
+  REPORTING = 4;
+}
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  INFO = 1;
+  LOW = 2;
+  MEDIUM = 3;
+  HIGH = 4;
+  CRITICAL = 5;
+}
+
+enum Verdict {
+  VERDICT_UNSPECIFIED = 0;
+  SAFE = 1;
+  SUSPICIOUS = 2;
+  MALICIOUS = 3;
+  CLEAN = 4;
+  REMEDIATED = 5;
+  DEFERRED = 6;
+  ERROR = 7;
+}
+
+message Artifact {
+  string artifact_id = 1;
+  string name = 2;
+  string path = 3;
+  string sha256 = 4;
+  bytes content = 5;
+  double entropy = 6;
+  repeated string evidence = 7;
+}
+
+message LocalizedNotification {
+  string locale_key = 1;
+  map<string, string> params = 2;
+}
+
+message EventEnvelope {
+  string event_id = 1;
+  AgentId agent_id = 2;
+  string event_type = 3;
+  double confidence = 4;
+  Severity severity = 5;
+  Verdict verdict = 6;
+  repeated Artifact artifacts = 7;
+  string recommended_action = 8;
+  uint64 latency_us = 9;
+  string locale_key = 10;
+  int64 timestamp_ms = 11;
+  bool escalate_to_purifier = 12;
+  LocalizedNotification notification = 13;
+  string metadata_json = 14;
+}
+
+message BaselinePayload {
+  repeated Artifact artifacts = 1;
+}
+
+message FilePayload {
+  Artifact artifact = 1;
+}
+
+message LinkPayload {
+  string url = 1;
+  repeated string redirects = 2;
+}
+
+message PermissionObservation {
+  string app_id = 1;
+  string permission = 2;
+  string purpose = 3;
+  bool background = 4;
+  bool network = 5;
+  string destination = 6;
+  bool exfiltration_pattern = 7;
+  Artifact artifact = 8;
+}
+
+message PermissionPayload {
+  PermissionObservation observation = 1;
+}
+
+message Rule {
+  string type = 1;
+  string value = 2;
+  string permission = 3;
+  repeated string purposes = 4;
+  string action = 5;
+}
+
+message RulePack {
+  string version = 1;
+  repeated Rule rules = 2;
+}
+
+message DeltaPayload {
+  RulePack pack = 1;
+  string signature = 2;
+}
+
+message EscalationPayload {
+  Artifact artifact = 1;
+  string cause_event_id = 2;
+  EventEnvelope original_report = 3;
+}
+
+message EventPayload {
+  oneof kind {
+    BaselinePayload baseline = 1;
+    FilePayload file = 2;
+    LinkPayload link = 3;
+    PermissionPayload permission = 4;
+    DeltaPayload delta = 5;
+    EscalationPayload escalation = 6;
+  }
+  map<string, string> context = 7;
+}
+
+message AgentEvent {
+  string event_id = 1;
+  string event_type = 2;
+  string locale_key = 3;
+  EventPayload payload = 4;
+}
+
+message AgentReport {
+  AgentId agent_id = 1;
+  Verdict verdict = 2;
+  double confidence = 3;
+  Severity severity = 4;
+  repeated Artifact artifacts = 5;
+  string recommended_action = 6;
+  bool escalate_to_purifier = 7;
+  repeated string evidence = 8;
+  string metadata_json = 9;
+}
+
+message TimelineEntry {
+  string event_id = 1;
+  string event_type = 2;
+  AgentId agent_id = 3;
+  Verdict verdict = 4;
+  Severity severity = 5;
+  double confidence = 6;
+  uint64 latency_us = 7;
+  string recommended_action = 8;
+  string locale_key = 9;
+  int64 timestamp_ms = 10;
+  repeated string evidence = 11;
+  LocalizedNotification notification = 12;
+}
+
+message BatterySnapshot {
+  int32 battery_level = 1;
+  double thermal_celsius = 2;
+  bool charging = 3;
+  bool metered = 4;
+  bool idle = 5;
+  map<string, uint64> agent_cpu_ms = 6;
+  map<string, double> agent_energy_mah = 7;
+}
+
+message LifecycleSnapshot {
+  AgentId agent_id = 1;
+  LifecycleState state = 2;
+  repeated LifecycleState history = 3;
+}
+
+message ScreenOffResult {
+  LifecycleState state = 1;
+  uint32 flushed = 2;
+  uint32 flush_count = 3;
+  repeated string wake_latches = 4;
+}
