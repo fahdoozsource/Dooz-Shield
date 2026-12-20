@@ -62,8 +62,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          trap 'status=$?; if [[ $status -ne 0 ]]; then echo "::error::Android build failed (exit $status). Last output: $(tail -60 build.log 2>/dev/null | tr '\''\n'\'' '\'')"; fi' ERR
           ./gradlew testDebugUnitTest assembleDebug --stacktrace 2>&1 | tee build.log
+      - name: Show Android build failure details
+        if: failure()
+        shell: bash
+        run: |
+          if [[ -f build.log ]]; then
+            tail -30 build.log | while IFS= read -r line; do echo "::error::$line"; done
+          else
+            echo "::error::Android build log is missing"
+          fi
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

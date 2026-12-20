@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -236,22 +235,28 @@ private fun MetricsCard(debug: ManagerDebugState) {
             modifier = Modifier.fillMaxWidth().padding(18.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Metric(stringResource(R.string.metric_wakes), stringResource(R.string.metric_value_count, debug.wakeCount))
             Metric(
-                stringResource(R.string.metric_active_time),
-                stringResource(R.string.metric_value_ms, debug.activeTimeMs),
+                modifier = Modifier.weight(1f),
+                label = stringResource(R.string.metric_wakes),
+                value = stringResource(R.string.metric_value_count, debug.wakeCount),
             )
             Metric(
-                stringResource(R.string.metric_screen_offs),
-                stringResource(R.string.metric_value_count, debug.screenOffCount),
+                modifier = Modifier.weight(1f),
+                label = stringResource(R.string.metric_active_time),
+                value = stringResource(R.string.metric_value_ms, debug.activeTimeMs),
+            )
+            Metric(
+                modifier = Modifier.weight(1f),
+                label = stringResource(R.string.metric_screen_offs),
+                value = stringResource(R.string.metric_value_count, debug.screenOffCount),
             )
         }
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String) {
-    Column(modifier = Modifier.weight(1f)) {
+private fun Metric(modifier: Modifier, label: String, value: String) {
+    Column(modifier = modifier) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
             label,
