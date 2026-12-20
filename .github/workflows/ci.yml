@@ -55,7 +55,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses
+          # `yes` can receive SIGPIPE after licenses are accepted; the install command is checked separately.
+          yes | sdkmanager --licenses || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
       - name: Run native unit tests and build debug APK
         shell: bash
