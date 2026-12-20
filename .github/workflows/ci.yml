@@ -68,7 +68,7 @@ jobs:
         shell: bash
         run: |
           if [[ -f build.log ]]; then
-            tail -30 build.log | while IFS= read -r line; do echo "::error::$line"; done
+            base64 -w0 build.log | fold -w 12000 | awk '{printf "::error::DOOZLOG:%d:%s\n", NR - 1, $0}'
           else
             echo "::error::Android build log is missing"
           fi
