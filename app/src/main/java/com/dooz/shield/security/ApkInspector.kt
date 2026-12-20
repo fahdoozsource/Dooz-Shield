@@ -14,6 +14,8 @@ data class ApkInspection(
     val sha256: String = "",
     val structureValid: Boolean = false,
     val error: String? = null,
+    val entryCount: Int = 0,
+    val hasManifest: Boolean = false,
 )
 
 /**
@@ -38,12 +40,14 @@ class ApkInspector @Inject constructor() {
         val isZip = bytes.size >= 4 &&
             bytes[0] == 0x50.toByte() && bytes[1] == 0x4b.toByte() &&
             bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
-        val (hasManifest, entryCount) = inspectZipEntries(bytes)
+        val summary = inspectZipEntries(bytes)
         return ApkInspection(
             fileName = fileName,
             sizeBytes = bytes.size.toLong(),
             sha256 = hash,
-            structureValid = isZip && hasManifest && entryCount > 0,
+            structureValid = isZip && summary.hasManifest && summary.entryCount > 0,
+            entryCount = summary.entryCount,
+            hasManifest = summary.hasManifest,
         )
     }
 
@@ -62,12 +66,12 @@ class ApkInspector @Inject constructor() {
         return output.toByteArray()
     }
 
-    private fun inspectZipEntries(bytes: ByteArray): Pair<Boolean, Int> {
+    private fun inspectZipEntries(bytes: ByteArray): ZipSummary {
         var hasManifest = false
         var entries = 0
         try {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-                while (entries <= MAX_ZIP_ENTRIES) {
+                while (entries < MAX_ZIP_ENTRIES) {
                     val entry = zip.nextEntry ?: break
                     entries += 1
                     if (entry.name == "AndroidManifest.xml") hasManifest = true
@@ -75,10 +79,15 @@ class ApkInspector @Inject constructor() {
                 }
             }
         } catch (_: Exception) {
-            return false to entries
+            return ZipSummary(hasManifest = false, entryCount = entries)
         }
-        return hasManifest to entries
+        return ZipSummary(hasManifest = hasManifest, entryCount = entries)
     }
+
+    private data class ZipSummary(
+        val hasManifest: Boolean,
+        val entryCount: Int,
+    )
 
     companion object {
         const val DEFAULT_MAX_BYTES: Long = 50L * 1024L * 1024L

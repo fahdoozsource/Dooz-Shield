@@ -1,13 +1,16 @@
 package com.dooz.shield.security
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.dooz.shield.R
 import com.dooz.shield.agents.DerAgent
 import com.dooz.shield.agents.SaqrAgent
 import com.dooz.shield.common.AgentId
 import com.dooz.shield.common.AgentReport
 import com.dooz.shield.common.EventType
+import com.dooz.shield.common.ScanDetail
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.ShieldEvent
@@ -15,6 +18,10 @@ import com.dooz.shield.common.Verdict
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.URI
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,7 +54,12 @@ class SecurityReviewRepository @Inject constructor(
         } else {
             report
         }
-        return SecurityScanResult(ScanKind.LINK, url, adjusted)
+        return SecurityScanResult(
+            kind = ScanKind.LINK,
+            subject = url,
+            report = adjusted,
+            details = linkDetails(url),
+        )
     }
 
     suspend fun scanApk(uri: Uri): SecurityScanResult = withContext(Dispatchers.IO) {
@@ -97,12 +109,147 @@ class SecurityReviewRepository @Inject constructor(
                     structureEvidence
                 ).distinct(),
         )
-        SecurityScanResult(ScanKind.APK, fileName, report)
+        val metadata = if (inspection.structureValid) readPackageMetadata(uri) else null
+        SecurityScanResult(
+            kind = ScanKind.APK,
+            subject = fileName,
+            report = report,
+            details = apkDetails(inspection, metadata),
+        )
     }
 
     suspend fun scanInstalledApps() = androidScanner.scanInstalledApps()
 
     fun openAppSettings(packageName: String) = androidScanner.openAppSettings(packageName)
+
+    private fun linkDetails(value: String): List<ScanDetail> {
+        val details = mutableListOf<ScanDetail>()
+        val uri = runCatching { URI(value) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase().orEmpty()
+        val host = uri?.host?.trim().orEmpty()
+        if (uri == null || host.isBlank() || scheme !in setOf("http", "https")) {
+            details += ScanDetail(
+                label = text(R.string.detail_link_status),
+                value = text(R.string.detail_invalid_link),
+            )
+        } else {
+            details += ScanDetail(text(R.string.detail_scheme), scheme)
+            details += ScanDetail(text(R.string.detail_host), host)
+            if (uri.port >= 0) {
+                details += ScanDetail(text(R.string.detail_port), uri.port.toString())
+            }
+            details += ScanDetail(
+                label = text(R.string.detail_path),
+                value = uri.rawPath?.takeIf { it.isNotBlank() } ?: "/",
+            )
+            details += ScanDetail(
+                label = text(R.string.detail_connection),
+                value = text(
+                    if (scheme == "https") R.string.detail_https else R.string.detail_http,
+                ),
+            )
+            if (!uri.userInfo.isNullOrEmpty()) {
+                details += ScanDetail(
+                    label = text(R.string.detail_credentials),
+                    value = text(R.string.detail_credentials_present),
+                )
+            }
+        }
+        details += ScanDetail(
+            label = text(R.string.detail_network_scope),
+            value = text(R.string.detail_no_network_request),
+        )
+        return details
+    }
+
+    private fun apkDetails(
+        inspection: ApkInspection,
+        metadata: ApkPackageMetadata?,
+    ): List<ScanDetail> {
+        val details = mutableListOf(
+            ScanDetail(
+                label = text(R.string.detail_file_size),
+                value = context.getString(R.string.detail_bytes, inspection.sizeBytes),
+            ),
+            ScanDetail(label = text(R.string.detail_sha256), value = inspection.sha256),
+            ScanDetail(label = text(R.string.detail_zip_entries), value = inspection.entryCount.toString()),
+            ScanDetail(
+                label = text(R.string.detail_manifest),
+                value = text(
+                    if (inspection.hasManifest) R.string.detail_present else R.string.detail_missing,
+                ),
+            ),
+        )
+        if (inspection.structureValid) {
+            if (metadata == null) {
+                details += ScanDetail(
+                    label = text(R.string.detail_package_metadata),
+                    value = text(R.string.detail_metadata_unavailable),
+                )
+            } else {
+                metadata.packageName?.takeIf { it.isNotBlank() }?.let { packageName ->
+                    details += ScanDetail(text(R.string.detail_package_name), packageName)
+                }
+                details += ScanDetail(
+                    label = text(R.string.detail_requested_permission_count),
+                    value = metadata.requestedPermissions.size.toString(),
+                )
+                if (metadata.requestedPermissions.isNotEmpty()) {
+                    details += ScanDetail(
+                        label = text(R.string.detail_requested_permissions),
+                        value = metadata.requestedPermissions.joinToString("\n"),
+                    )
+                }
+            }
+        }
+        details += ScanDetail(
+            label = text(R.string.detail_apk_scope),
+            value = text(R.string.detail_apk_not_executed),
+        )
+        return details
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readPackageMetadata(uri: Uri): ApkPackageMetadata? {
+        val temporary = try {
+            File.createTempFile("dooz-inspect-", ".apk", context.cacheDir)
+        } catch (_: Exception) {
+            return null
+        }
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { source ->
+                temporary.outputStream().use { target ->
+                    if (!copyLimited(source, target, ApkInspector.DEFAULT_MAX_BYTES)) return null
+                }
+            }
+            val info = context.packageManager.getPackageArchiveInfo(
+                temporary.absolutePath,
+                PackageManager.GET_PERMISSIONS,
+            ) ?: return null
+            return ApkPackageMetadata(
+                packageName = info.packageName,
+                requestedPermissions = info.requestedPermissions.orEmpty().toList(),
+            )
+        } catch (_: Exception) {
+            return null
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun copyLimited(input: InputStream, output: OutputStream, maxBytes: Long): Boolean {
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return true
+            if (count == 0) continue
+            total += count
+            if (total > maxBytes) return false
+            output.write(buffer, 0, count)
+        }
+    }
 
     private fun errorResult(
         fileName: String,
@@ -117,6 +264,19 @@ class SecurityReviewRepository @Inject constructor(
             action = "REVIEW",
             evidence = listOf(evidence),
         ),
+        details = listOf(
+            ScanDetail(
+                label = text(R.string.detail_check_status),
+                value = text(R.string.detail_check_failed),
+            ),
+        ),
+    )
+
+    private fun text(id: Int): String = context.getString(id)
+
+    private data class ApkPackageMetadata(
+        val packageName: String?,
+        val requestedPermissions: List<String>,
     )
 
     private fun displayName(uri: Uri): String {

@@ -7,12 +7,12 @@ The JavaScript reference core is platform-neutral. The native Phase 1 applicatio
 - `MainActivity` registers package and screen-off receivers only while the activity exists. Receivers enqueue typed events; they do not scan on the main thread.
 - `EventBus` serializes events and deduplicates keys. `Manager` waits for an explicit idle boundary before screen-off sleep.
 - User-link and user-selected APK actions are explicit local inputs. They are not represented as intercepted system events.
-- The document picker reads only the file the user chooses. It does not request `MANAGE_EXTERNAL_STORAGE` or scan private files in the background.
-- The permission review uses `PackageManager` for apps visible under Android package-visibility rules. A `<queries>` launcher intent is declared instead of `QUERY_ALL_PACKAGES`.
+- The document picker reads only the file the user chooses. It does not request `MANAGE_EXTERNAL_STORAGE` or scan private files in the background. APK inspection reports size, SHA-256, ZIP entries, manifest presence, and—when Android can parse the selected archive—package name and requested permissions. Temporary metadata copies are deleted after inspection.
+- The permission review uses `PackageManager` for apps visible under Android package-visibility rules. A `<queries>` launcher intent is declared instead of `QUERY_ALL_PACKAGES`. Each sensitive requested permission includes its full name, possible purpose, and a conservative category-based assessment; other requested permissions are available in an expandable section. Requested permissions are not necessarily granted permissions.
 
 ## Action and permission limits
 
-The app declares no dangerous permissions in Phase 1. It does not use AccessibilityService, `MANAGE_EXTERNAL_STORAGE`, a remote VPN, interception of other apps' downloads, or deletion/quarantine of other apps' files. APK inspection calculates a digest and checks basic ZIP/APK structure; it does not execute the file or claim to detect every virus. Link checks do not perform network reputation lookups. Permission review is advisory and opens system settings rather than revoking access silently. Purifier compares only explicitly supplied signature evidence. A `DEFERRED` result means required evidence or a deeper check is missing, not that a device is safe.
+The app declares no dangerous permissions in Phase 1. It does not use AccessibilityService, `MANAGE_EXTERNAL_STORAGE`, a remote VPN, interception of other apps' downloads, or deletion/quarantine of other apps' files. APK inspection calculates a digest and checks basic ZIP/APK structure and available package metadata; it does not execute the file or claim to detect every virus. Link checks do not perform network reputation lookups. Permission review is advisory and opens system settings rather than revoking access silently. A category-based `EXPECTED` or `EXTRA_RISK` state is a review hint, not proof of actual behavior. Purifier compares only explicitly supplied signature evidence. A `DEFERRED` result means required evidence or a deeper check is missing, not that a device is safe.
 
 ## Wake and battery behavior
 
@@ -32,4 +32,4 @@ Before release, test real devices for Arabic RTL and English LTR, locale changes
 
 ## Browser reference
 
-`platform/shared/ui/local-checks.js` provides the separate browser reference with URL-syntax checks and user-selected File inspection. It reads ZIP central-directory structure and calculates SHA-256 locally without opening the link, executing the file, or uploading the input. A browser cannot inspect installed Android apps or their requested permissions; that review remains in the native app. These limited checks are not a malware engine or a protection guarantee.
+`platform/shared/ui/local-checks.js` provides the separate browser reference with URL-syntax checks and user-selected File inspection. It reads ZIP central-directory structure and calculates SHA-256 locally without opening the link, executing the file, or uploading the input. Results show parsed link fields, file size, hash, ZIP entry count, and manifest presence. A browser cannot inspect installed Android apps or their requested permissions; that review remains in the native app. These limited checks are not a malware engine or a protection guarantee.

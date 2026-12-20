@@ -2,6 +2,7 @@ package com.dooz.shield.security
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
@@ -31,12 +32,14 @@ class AndroidSecurityScanner @Inject constructor(
             )
         }
         val risks = packages.mapNotNull { pkg ->
-            val permissions = pkg.requestedPermissions.orEmpty()
-                .map { permission -> permission.substringAfterLast('.') }
-                .filter { permission -> permission in HIGH_RISK_PERMISSIONS }
+            val requested = pkg.requestedPermissions.orEmpty()
+                .filter { it.isNotBlank() }
                 .distinct()
                 .sorted()
-            if (permissions.isEmpty()) {
+            val category = categoryOf(pkg.applicationInfo)
+            val reviews = requested.map { PermissionReviewPolicy.review(it, category) }
+            val sensitive = reviews.filter { PermissionReviewPolicy.isSensitive(it.permission) }
+            if (sensitive.isEmpty()) {
                 null
             } else {
                 val label = runCatching {
@@ -45,11 +48,28 @@ class AndroidSecurityScanner @Inject constructor(
                 AppRiskItem(
                     packageName = pkg.packageName,
                     label = label,
-                    permissions = permissions,
+                    permissions = sensitive.map { it.permission.substringAfterLast('.') }
+                        .distinct()
+                        .sorted(),
+                    reviews = sensitive,
+                    otherPermissions = reviews.filterNot { PermissionReviewPolicy.isSensitive(it.permission) },
                 )
             }
         }.sortedBy { it.label.lowercase() }
         AppPermissionScan(scannedCount = packages.size, risks = risks)
+    }
+
+    private fun categoryOf(info: ApplicationInfo?): AppCategory = when (info?.category) {
+        ApplicationInfo.CATEGORY_GAME -> AppCategory.GAME
+        ApplicationInfo.CATEGORY_AUDIO,
+        ApplicationInfo.CATEGORY_VIDEO,
+        ApplicationInfo.CATEGORY_IMAGE -> AppCategory.MEDIA
+        ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
+        ApplicationInfo.CATEGORY_NEWS -> AppCategory.NEWS
+        ApplicationInfo.CATEGORY_MAPS -> AppCategory.MAPS
+        ApplicationInfo.CATEGORY_PRODUCTIVITY -> AppCategory.PRODUCTIVITY
+        ApplicationInfo.CATEGORY_ACCESSIBILITY -> AppCategory.ACCESSIBILITY
+        else -> AppCategory.UNDEFINED
     }
 
     fun openAppSettings(packageName: String) {
@@ -58,28 +78,5 @@ class AndroidSecurityScanner @Inject constructor(
             Uri.parse("package:$packageName"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
-    }
-
-    companion object {
-        private val HIGH_RISK_PERMISSIONS = setOf(
-            "ACCESSIBILITY",
-            "BIND_ACCESSIBILITY_SERVICE",
-            "BIND_NOTIFICATION_LISTENER_SERVICE",
-            "CAMERA",
-            "READ_CALL_LOG",
-            "READ_CONTACTS",
-            "READ_EXTERNAL_STORAGE",
-            "READ_PHONE_STATE",
-            "READ_SMS",
-            "RECORD_AUDIO",
-            "REQUEST_INSTALL_PACKAGES",
-            "SEND_SMS",
-            "SYSTEM_ALERT_WINDOW",
-            "WRITE_CALL_LOG",
-            "WRITE_CONTACTS",
-            "WRITE_EXTERNAL_STORAGE",
-            "ACCESS_COARSE_LOCATION",
-            "ACCESS_FINE_LOCATION",
-        )
     }
 }

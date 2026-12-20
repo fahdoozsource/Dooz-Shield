@@ -2,6 +2,7 @@ package com.dooz.shield
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
 import android.view.View
@@ -9,8 +10,12 @@ import androidx.annotation.RequiresApi
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dooz.shield.agents.DerAgent
+import com.dooz.shield.agents.SaqrAgent
 import com.dooz.shield.data.BaselineStore
+import com.dooz.shield.security.AndroidSecurityScanner
 import com.dooz.shield.security.ApkInspector
+import com.dooz.shield.security.SecurityReviewRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -92,6 +97,53 @@ class DeviceSmokeTest {
         assertTrue(result.sha256.isNotBlank())
         assertTrue(result.sizeBytes > 0)
         assertTrue(result.structureValid)
+        assertTrue(result.hasManifest)
+        assertTrue(result.entryCount > 0)
+
+        @Suppress("DEPRECATION")
+        val packageInfo = context.packageManager.getPackageArchiveInfo(
+            apkPath,
+            PackageManager.GET_PERMISSIONS,
+        )
+        assertEquals(context.packageName, packageInfo?.packageName)
+    }
+
+    @Test
+    fun repositoryExposesConcreteLinkFacts() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = SecurityReviewRepository(
+            context = context,
+            derAgent = DerAgent(),
+            saqrAgent = SaqrAgent(),
+            apkInspector = ApkInspector(),
+            androidScanner = AndroidSecurityScanner(context),
+        )
+
+        val result = runBlocking { repository.checkLink("https://example.com/path") }
+
+        assertTrue(result.details.any { it.value == "example.com" })
+        assertTrue(result.details.any { it.value == "https" })
+    }
+
+    @Test
+    fun repositoryExposesConcreteApkFacts() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val apkPath = requireNotNull(
+            context.packageManager.getPackageInfo(context.packageName, 0).applicationInfo?.sourceDir,
+        )
+        val selectedApk = android.net.Uri.fromFile(java.io.File(apkPath))
+        val repository = SecurityReviewRepository(
+            context = context,
+            derAgent = DerAgent(),
+            saqrAgent = SaqrAgent(),
+            apkInspector = ApkInspector(),
+            androidScanner = AndroidSecurityScanner(context),
+        )
+
+        val result = runBlocking { repository.scanApk(selectedApk) }
+
+        assertTrue(result.details.any { it.value == context.packageName })
+        assertTrue(result.details.any { it.value.length == 64 })
     }
 
     private fun verifyLocale(

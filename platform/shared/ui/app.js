@@ -12,6 +12,8 @@ let currentLocale = 'en';
 let toastTimer;
 
 const t = (key, params) => translator.t(key, params);
+const detail = (label, value) => ({ label, value });
+const localizedDetail = (label, valueKey, params) => ({ label, valueKey, params });
 
 function showToast(message) {
   const toast = $('#toast');
@@ -24,17 +26,38 @@ function showToast(message) {
 function renderResult(name) {
   const element = $(`#${name}-result`);
   const state = resultState[name];
-  if (!state) {
-    element.textContent = '';
-    element.className = 'result';
-    return;
+  element.replaceChildren();
+  element.className = state ? `result ${state.tone}` : 'result';
+  if (!state) return;
+
+  const summary = document.createElement('p');
+  summary.className = 'result-summary';
+  summary.textContent = t(state.key);
+  element.append(summary);
+
+  if (state.subject) {
+    const subject = document.createElement('p');
+    subject.className = 'result-subject';
+    subject.textContent = state.subject;
+    element.append(subject);
   }
-  element.textContent = t(state.key);
-  element.className = `result ${state.tone}`;
+
+  (state.details || []).forEach((item) => {
+    const row = document.createElement('div');
+    row.className = 'result-detail';
+    const label = document.createElement('span');
+    label.className = 'result-detail-label';
+    label.textContent = t(item.label);
+    const value = document.createElement('span');
+    value.className = 'result-detail-value';
+    value.textContent = item.valueKey ? t(item.valueKey, item.params) : item.value;
+    row.append(label, value);
+    element.append(row);
+  });
 }
 
-function setResult(name, key, tone = 'neutral') {
-  resultState[name] = { key, tone };
+function setResult(name, key, tone = 'neutral', details = [], subject = '') {
+  resultState[name] = { key, tone, details, subject };
   renderResult(name);
 }
 
@@ -63,6 +86,49 @@ function apkResultKey(status) {
   }
 }
 
+function linkDetails(result) {
+  if (result.status === 'invalid') {
+    return [localizedDetail('checks.network_scope', 'checks.no_network')];
+  }
+  const details = [
+    detail('checks.protocol', result.protocol),
+    detail('checks.host', result.hostname),
+    detail('checks.port', result.port),
+    detail('checks.path', result.path),
+    localizedDetail('checks.connection', result.secure ? 'checks.https' : 'checks.http'),
+  ];
+  if (result.hasCredentials) {
+    details.push(localizedDetail('checks.credentials', 'checks.credentials_present'));
+  }
+  if (result.isIpHost) {
+    details.push(localizedDetail('checks.raw_ip', 'checks.raw_ip_value'));
+  }
+  if (result.isPunycode) {
+    details.push(localizedDetail('checks.punycode', 'checks.punycode_value'));
+  }
+  details.push(localizedDetail('checks.network_scope', 'checks.no_network'));
+  return details;
+}
+
+function apkDetails(result) {
+  if (!Number.isFinite(result.size)) return [];
+  const details = [
+    localizedDetail('checks.file_size', 'checks.bytes', { count: result.size }),
+  ];
+  if (result.sha256) details.push(detail('checks.sha256', result.sha256));
+  if (Number.isFinite(result.entries)) {
+    details.push(detail('checks.zip_entries', String(result.entries)));
+  }
+  if (typeof result.hasManifest === 'boolean') {
+    details.push(localizedDetail(
+      'checks.manifest',
+      result.hasManifest ? 'checks.present' : 'checks.missing',
+    ));
+  }
+  details.push(localizedDetail('checks.apk_scope', 'checks.apk_scope_value'));
+  return details;
+}
+
 async function changeLocale(locale) {
   const dictionary = await loadDictionary(locale);
   currentLocale = normalizeLocale(locale);
@@ -73,12 +139,15 @@ async function changeLocale(locale) {
 
 function bindEvents() {
   $('#check-link').addEventListener('click', () => {
-    const result = inspectLink($('#link-input').value);
+    const input = $('#link-input');
+    const result = inspectLink(input.value);
     const invalid = result.status === 'invalid';
     setResult(
       'link',
       invalid ? 'checks.link_invalid' : 'checks.link_deferred',
       invalid ? 'error' : 'neutral',
+      linkDetails(result),
+      input.value.trim(),
     );
   });
 
@@ -90,13 +159,19 @@ function bindEvents() {
       return;
     }
     button.disabled = true;
-    setResult('apk', 'checks.working');
+    setResult('apk', 'checks.working', 'neutral', [], file.name || '');
     try {
       const result = await inspectApkFile(file);
       const invalid = result.status === 'invalid-structure' || result.status === 'read-error';
-      setResult('apk', apkResultKey(result.status), invalid ? 'error' : 'neutral');
+      setResult(
+        'apk',
+        apkResultKey(result.status),
+        invalid ? 'error' : 'neutral',
+        apkDetails(result),
+        file.name || '',
+      );
     } catch {
-      setResult('apk', 'checks.apk_error', 'error');
+      setResult('apk', 'checks.apk_error', 'error', [], file.name || '');
     } finally {
       button.disabled = false;
     }
