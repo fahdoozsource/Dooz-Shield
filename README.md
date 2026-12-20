@@ -2,7 +2,7 @@
 
 Dooz Shield Pro is an open-source, event-driven security and privacy shield reference implementation. It combines a Manager, five isolated agents, typed events, an explainable trust timeline, bilingual Arabic/English localization, and a modern responsive interface.
 
-> **Current scope:** Android Phase 1 is a native Kotlin/Compose application skeleton with local-only checks and explicit limitations. The JavaScript implementation remains a deterministic reference core and web prototype. This project does not claim to be a complete antivirus product or to guarantee protection. See `STATUS.md` for verified and pending work.
+> **Current scope:** Android Phase 1 is a native Kotlin/Compose local security review app. It can check user-supplied links, inspect the structure of a user-selected APK, and review sensitive permissions in apps visible to Android. The JavaScript implementation remains a deterministic reference core and web prototype. This project does not claim to be a complete antivirus product or to guarantee protection. See `STATUS.md` for verified and pending work.
 
 ## Android application
 
@@ -16,7 +16,13 @@ Build with JDK 17 and Android SDK 35:
 
 The debug APK is written to `app/build/outputs/apk/debug/`. The Android CI job also uploads it as the `dooz-shield-debug-apk` artifact. An APK is not considered delivered until the build and artifact inspection succeed; see `STATUS.md` for the current result.
 
-The guided demo demonstrates event ordering with sample local inputs. The link checker examines URL syntax and an optional local denylist without opening the link. Purifier compares only supplied signature evidence for Dooz Shield itself. Saqr and Kashef require explicit local observations. Missing evidence produces `DEFERRED`, not a safety claim.
+The main Android screen is intentionally simple and Arabic-first:
+
+- **Check a link** examines URL syntax and an optional local denylist without opening the destination. A valid-looking link is not labelled safe because its reputation was not tested.
+- **Check an APK** uses Android's document picker to read a user-selected file locally. It calculates a SHA-256 digest and checks basic ZIP/APK structure without executing the file or requesting broad storage access. Unknown files produce a limited result, not a safety guarantee.
+- **Review app permissions** lists sensitive permissions in apps visible to Android and opens the system settings for review. Package visibility depends on the device and Android version; this is not a complete installed-app audit.
+
+The guided demo, internal agent cards, battery metrics, and raw hash/fingerprint details are no longer part of the main screen. Purifier compares only supplied signature evidence for Dooz Shield itself. Missing evidence produces `DEFERRED`, not a safety claim. Automatic virus blocking, cross-app remediation, network interception, and a real threat-intelligence feed remain outside this phase.
 
 ## Reference quick start
 

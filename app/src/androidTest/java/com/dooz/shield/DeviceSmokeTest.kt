@@ -44,13 +44,13 @@ class DeviceSmokeTest {
                 localeManager = localeManager,
                 locales = LocaleList(Locale.ENGLISH),
                 expectedDirection = View.LAYOUT_DIRECTION_LTR,
-                expectedTitle = "Your phone. Clear decisions.",
+                expectedTitle = "Protect your phone, step by step.",
             )
             verifyLocale(
                 localeManager = localeManager,
                 locales = LocaleList(Locale.forLanguageTag("ar-EG")),
                 expectedDirection = View.LAYOUT_DIRECTION_RTL,
-                expectedTitle = "تليفوني. قرارات واضحة.",
+                expectedTitle = "حماية هاتفك، بخطوات واضحة.",
             )
         } finally {
             localeManager.applicationLocales = previousLocales

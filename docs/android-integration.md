@@ -6,11 +6,13 @@ The JavaScript reference core is platform-neutral. The native Phase 1 applicatio
 
 - `MainActivity` registers package and screen-off receivers only while the activity exists. Receivers enqueue typed events; they do not scan on the main thread.
 - `EventBus` serializes events and deduplicates keys. `Manager` waits for an explicit idle boundary before screen-off sleep.
-- Guided demo and user-link actions are explicit local inputs. They are not represented as intercepted system events.
+- User-link and user-selected APK actions are explicit local inputs. They are not represented as intercepted system events.
+- The document picker reads only the file the user chooses. It does not request `MANAGE_EXTERNAL_STORAGE` or scan private files in the background.
+- The permission review uses `PackageManager` for apps visible under Android package-visibility rules. A `<queries>` launcher intent is declared instead of `QUERY_ALL_PACKAGES`.
 
 ## Action and permission limits
 
-The app declares no dangerous permissions in Phase 1. It does not use AccessibilityService, `MANAGE_EXTERNAL_STORAGE`, a remote VPN, interception of other apps' downloads, or deletion/quarantine of other apps' files. Purifier compares only explicitly supplied signature evidence. Saqr and Der' inspect supplied local metadata; Kashef compares supplied permission purpose. A `DEFERRED` result means required evidence is missing, not that a device is safe.
+The app declares no dangerous permissions in Phase 1. It does not use AccessibilityService, `MANAGE_EXTERNAL_STORAGE`, a remote VPN, interception of other apps' downloads, or deletion/quarantine of other apps' files. APK inspection calculates a digest and checks basic ZIP/APK structure; it does not execute the file or claim to detect every virus. Link checks do not perform network reputation lookups. Permission review is advisory and opens system settings rather than revoking access silently. Purifier compares only explicitly supplied signature evidence. A `DEFERRED` result means required evidence or a deeper check is missing, not that a device is safe.
 
 ## Wake and battery behavior
 
@@ -22,7 +24,7 @@ Baheth accepts a signed, data-only envelope containing a version and payload siz
 
 ## Required device tests
 
-Before release, test real devices for Arabic RTL and English LTR, locale changes, permission revocation, offline behavior, battery/thermal throttling, signature rejection, and screen-off wake behavior. The web UI is a prototype and is not a substitute for an Android APK.
+Before release, test real devices for Arabic RTL and English LTR, locale changes, document-picker APK inspection (valid, invalid, and unreadable files), package-visibility-limited permission review, opening app settings, permission revocation, offline behavior, battery/thermal throttling, signature rejection, and screen-off wake behavior. The web UI is a prototype and is not a substitute for an Android APK.
 
 ## Device validation workflow
 
