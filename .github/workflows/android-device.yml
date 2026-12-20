@@ -1,0 +1,123 @@
+name: android-device
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configure Android command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+            echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          elif [[ -x "$ANDROID_HOME/tools/bin/sdkmanager" ]]; then
+            export PATH="$ANDROID_HOME/tools/bin:$PATH"
+            echo "$ANDROID_HOME/tools/bin" >> "$GITHUB_PATH"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            echo "Using sdkmanager from PATH"
+          else
+            echo "::error::Android SDK command-line tools were not found under $ANDROID_HOME"
+            exit 1
+          fi
+          sdkmanager --version
+      - name: Install Android emulator packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+      - name: Build debug and instrumentation APKs
+        shell: bash
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace
+      - name: Enable KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::/dev/kvm is required for the API 35 emulator"
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Create test AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          avdmanager create avd --force --name dooz-device-test --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
+      - name: Boot emulator and run device tests
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/emulator/emulator" -avd dooz-device-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -partition-size 4096 > emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          adb wait-for-device
+          boot_completed=0
+          for attempt in $(seq 1 120); do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
+              boot_completed=1
+              break
+            fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              cat emulator.log
+              exit 1
+            fi
+            sleep 2
+          done
+          if [[ "$boot_completed" != "1" ]]; then
+            cat emulator.log
+            exit 1
+          fi
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n com.dooz.shield/.MainActivity
+          adb shell am instrument -w -r com.dooz.shield.test/androidx.test.runner.AndroidJUnitRunner
+          echo "::notice::DOOZ_DEVICE_SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r\n')"
+          echo "::notice::DOOZ_DEVICE_MODEL=$(adb shell getprop ro.product.model | tr -d '\r\n ' | tr ' ' '_')"
+      - name: Summarize device test results
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)
+          tests = failures = errors = skipped = 0
+          for file in files:
+              root = ET.parse(file).getroot()
+              tests += int(root.attrib.get("tests", 0))
+              failures += int(root.attrib.get("failures", 0))
+              errors += int(root.attrib.get("errors", 0))
+              skipped += int(root.attrib.get("skipped", 0))
+          print(f"Android device tests: {tests}, failures: {failures}, errors: {errors}, skipped: {skipped}")
+          if not files or failures or errors:
+              raise SystemExit(1)
+          print(f"::notice::DOOZ_DEVICE_TESTS={tests}")
+          PY
+      - name: Upload device test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dooz-shield-device-test-results
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            emulator.log
+          if-no-files-found: warn

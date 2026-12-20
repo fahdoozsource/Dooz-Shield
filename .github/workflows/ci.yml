@@ -58,11 +58,11 @@ jobs:
           # `yes` can receive SIGPIPE after licenses are accepted; the install command is checked separately.
           yes | sdkmanager --licenses || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-      - name: Run native unit tests and build debug APK
+      - name: Run native unit tests and build debug APKs
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace 2>&1 | tee build.log
+          ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace 2>&1 | tee build.log
       - name: Show Android build failure details
         if: failure()
         shell: bash
