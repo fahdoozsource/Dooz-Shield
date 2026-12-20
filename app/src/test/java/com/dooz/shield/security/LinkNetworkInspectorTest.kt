@@ -1,11 +1,11 @@
 package com.dooz.shield.security
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
 
 class LinkNetworkInspectorTest {
@@ -41,24 +41,47 @@ class LinkNetworkInspectorTest {
 
     @Test
     fun localHttpRedirectAndContentAreInspected() {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            if (exchange.requestURI.path == "/start") {
-                exchange.responseHeaders.add("Location", "/final")
-                exchange.sendResponseHeaders(302, -1)
-            } else {
-                val body = "<html><script>eval('x')</script><p>review</p></html>"
-                    .toByteArray(StandardCharsets.UTF_8)
-                exchange.responseHeaders.add("Content-Type", "text/html; charset=UTF-8")
-                exchange.sendResponseHeaders(200, body.size.toLong())
-                exchange.responseBody.use { it.write(body) }
+        val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val body = "<html><script>eval('x')</script><p>review</p></html>"
+            .toByteArray(StandardCharsets.UTF_8)
+        val worker = Thread {
+            try {
+                repeat(2) { request ->
+                    server.accept().use { socket ->
+                        val input = socket.getInputStream().bufferedReader()
+                        val requestLine = input.readLine().orEmpty()
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        val output = socket.getOutputStream()
+                        if (request == 0 && requestLine.startsWith("GET /start ")) {
+                            output.write(
+                                (
+                                    "HTTP/1.1 302 Found\r\nLocation: /final\r\n" +
+                                        "Content-Length: 0\r\nConnection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.US_ASCII),
+                            )
+                        } else {
+                            output.write(
+                                (
+                                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n" +
+                                        "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                                    ).toByteArray(StandardCharsets.US_ASCII),
+                            )
+                            output.write(body)
+                        }
+                        output.flush()
+                    }
+                }
+            } finally {
+                server.close()
             }
-            exchange.close()
         }
-        server.start()
+        worker.start()
         try {
             val result = LinkNetworkInspector().inspect(
-                "http://127.0.0.1:${server.address.port}/start",
+                "http://127.0.0.1:${server.localPort}/start",
             )
 
             assertEquals(200, result.statusCode)
@@ -69,7 +92,8 @@ class LinkNetworkInspectorTest {
             assertTrue(result.indicators.contains("LINK_INSECURE_HTTP"))
             assertTrue(result.contentBytesRead > 0)
         } finally {
-            server.stop(0)
+            server.close()
+            worker.join(5000)
         }
     }
 }
