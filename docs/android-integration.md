@@ -29,3 +29,7 @@ Before release, test real devices for Arabic RTL and English LTR, locale changes
 ## Device validation workflow
 
 `.github/workflows/android-device.yml` provides an API 35 x86_64 emulator smoke test. It builds the debug and instrumentation APKs, installs them, launches `MainActivity`, and runs `connectedDebugAndroidTest`. The workflow runs for native app source, resource, test, and build-configuration changes and can also be dispatched manually after it reaches the default branch. Its smoke coverage is activity launch, English/Arabic activity locale and layout-direction configuration, local BaselineStore persistence, and inspection of the installed APK through Android's `ContentResolver`. Emulator success does not replace physical-device rendering, permission, battery, thermal, offline, or screen-off validation.
+
+## Browser reference
+
+`platform/shared/ui/local-checks.js` provides the separate browser reference with URL-syntax checks and user-selected File inspection. It reads ZIP central-directory structure and calculates SHA-256 locally without opening the link, executing the file, or uploading the input. A browser cannot inspect installed Android apps or their requested permissions; that review remains in the native app. These limited checks are not a malware engine or a protection guarantee.

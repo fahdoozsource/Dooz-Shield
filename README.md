@@ -37,7 +37,7 @@ npm run check:android
 npm run dev
 ```
 
-Open the local URL printed by the development server. The reference UI supports Arabic RTL and English LTR, a protection-check demo, a trust timeline, privacy guidance, and battery-budget details.
+Open the local URL printed by the development server. The reference UI supports Arabic RTL and English LTR and performs browser-local URL-syntax and selected-file APK-structure checks. It does not upload the entered link or file, inspect installed Android apps, or provide a protection guarantee. The native Android app remains the implementation that reviews visible app permissions and opens system settings.
 
 ## Architecture
 
@@ -51,7 +51,7 @@ Open the local URL printed by the development server. The reference UI supports 
 - `agents/baheth`: verified signed delta bundles and atomic rule-pack swaps.
 - `app/`: native Android Phase 1 application, resources, Hilt modules, Room entities, and Compose UI.
 - `proto/agent_events.proto`: versioned IPC contract for all envelopes and reports.
-- `platform/shared/ui`: responsive Arabic/English reference interface with light inline SVG illustrations.
+- `platform/shared/ui`: responsive Arabic/English reference interface with browser-local link and APK structural checks; it is not the native Android protection app.
 - `platform/android`: native integration contract and broadcast adapter reference.
 
 ## Safety and privacy model

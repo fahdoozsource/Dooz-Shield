@@ -14,6 +14,8 @@ The native app has a simpler Arabic-first main screen with three explicit, user-
 
 The main screen no longer shows the guided demo, internal agent cards, battery metrics, or raw fingerprint/hash diagnostics. Results use plain language and distinguish a limited local check from a safety guarantee. Requested permissions are not necessarily granted permissions.
 
+The separate browser reference no longer displays synthetic protection scores, battery readings, or agent timelines. It provides real browser-local URL-syntax and selected-file APK structure/SHA-256 checks, and explicitly explains that a browser cannot inspect installed Android apps.
+
 This is a development build, not a complete antivirus or anti-hacking product. It does not automatically block viruses, intercept downloads, revoke permissions, delete other apps' files, or guarantee prevention of data theft.
 
 ## Verified native validation
@@ -21,7 +23,8 @@ This is a development build, not a complete antivirus or anti-hacking product. I
 - GitHub Actions CI run [50599976603](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50599976603) passed both `verify` and `android` for the native app changes.
 - The Android job passed 15 JVM tests, including the three `ApkInspector` tests, and assembled and inspected the debug and instrumentation APKs.
 - Emulator run [50599976604](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50599976604) passed 4 API 35 instrumentation tests: activity launch, English/Arabic locale and RTL configuration, local BaselineStore persistence, and installed-APK inspection through `ContentResolver`.
-- Local checks passed: `npm run check`, `npm test` (19/19), `npm run check:android` (57 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (169 keys across three locales and 58 UI hooks).
+- Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (57 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (200 keys across three locales and 31 UI hooks).
+- Browser-reference tests cover URL syntax, valid/invalid ZIP structure, local SHA-256, and the 50 MiB limit; a real ZIP containing `AndroidManifest.xml` was also inspected successfully.
 - XML parsing and `git diff --check` passed for the manifest, string resources, and patch.
 - CI artifact `17355711072` (`dooz-shield-debug-apk`) was present and unexpired when checked. It is a CI build artifact, not a verified public download link.
 
