@@ -47,15 +47,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dooz.shield.R
 import com.dooz.shield.common.AppOrigin
 import com.dooz.shield.common.AppRiskItem
+import com.dooz.shield.common.ExternalBehaviorStatus
+import com.dooz.shield.common.ExternalSandboxAnalysis
 import com.dooz.shield.common.PermissionAssessment
 import com.dooz.shield.common.PermissionReview
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
+import com.dooz.shield.common.ScanSource
 import com.dooz.shield.common.Verdict
+import com.dooz.shield.security.AppCategory
+import com.dooz.shield.security.ExternalErrorPolicy
+import com.dooz.shield.security.PermissionReviewPolicy
 
 private enum class ShieldTab {
     HOME,
@@ -73,9 +80,23 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
     var selectedTab by remember { mutableStateOf(ShieldTab.HOME) }
     var link by rememberSaveable { mutableStateOf("") }
     var networkConsent by rememberSaveable { mutableStateOf(false) }
+    var apiKey by remember { mutableStateOf("") }
+    var externalConsent by rememberSaveable { mutableStateOf(false) }
+    var externalApk by remember { mutableStateOf(false) }
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
-        onResult = { uri -> uri?.let(viewModel::scanApk) },
+        onResult = { uri ->
+            if (uri != null) {
+                if (externalApk) {
+                    viewModel.scanApkExternal(uri, apiKey, externalConsent)
+                    apiKey = ""
+                    externalConsent = false
+                } else {
+                    viewModel.scanApk(uri)
+                }
+            }
+            externalApk = false
+        },
     )
 
     Scaffold(
@@ -154,6 +175,25 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 onNetworkConsentChange = { networkConsent = it },
                 onCheckLink = { viewModel.checkLink(link, networkConsent) },
                 onChooseApk = {
+                    externalApk = false
+                    apkPicker.launch(
+                        arrayOf(
+                            "application/vnd.android.package-archive",
+                            "application/octet-stream",
+                        ),
+                    )
+                },
+                apiKey = apiKey,
+                externalConsent = externalConsent,
+                onApiKeyChange = { apiKey = it },
+                onExternalConsentChange = { externalConsent = it },
+                onCheckLinkExternal = {
+                    viewModel.checkLinkExternal(link, apiKey, externalConsent)
+                    apiKey = ""
+                    externalConsent = false
+                },
+                onChooseApkExternal = {
+                    externalApk = true
                     apkPicker.launch(
                         arrayOf(
                             "application/vnd.android.package-archive",
@@ -214,6 +254,12 @@ private fun ScanContent(
     onNetworkConsentChange: (Boolean) -> Unit,
     onCheckLink: () -> Unit,
     onChooseApk: () -> Unit,
+    apiKey: String,
+    externalConsent: Boolean,
+    onApiKeyChange: (String) -> Unit,
+    onExternalConsentChange: (Boolean) -> Unit,
+    onCheckLinkExternal: () -> Unit,
+    onChooseApkExternal: () -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -232,7 +278,9 @@ private fun ScanContent(
                 link = link,
                 networkConsent = networkConsent,
                 busy = busy,
-                result = results.firstOrNull { it.kind == ScanKind.LINK },
+                result = results.firstOrNull {
+                    it.kind == ScanKind.LINK && it.externalAnalysis == null
+                },
                 onLinkChange = onLinkChange,
                 onNetworkConsentChange = onNetworkConsentChange,
                 onCheck = onCheckLink,
@@ -241,8 +289,28 @@ private fun ScanContent(
         item {
             ApkCard(
                 busy = busy,
-                result = results.firstOrNull { it.kind == ScanKind.APK },
+                result = results.firstOrNull {
+                    it.kind == ScanKind.APK && it.externalAnalysis == null
+                },
                 onChooseApk = onChooseApk,
+            )
+        }
+        item {
+            ExternalScanCard(
+                link = link,
+                linkResult = results.firstOrNull {
+                    it.kind == ScanKind.LINK && it.externalAnalysis != null
+                },
+                apkResult = results.firstOrNull {
+                    it.kind == ScanKind.APK && it.externalAnalysis != null
+                },
+                apiKey = apiKey,
+                externalConsent = externalConsent,
+                busy = busy,
+                onApiKeyChange = onApiKeyChange,
+                onExternalConsentChange = onExternalConsentChange,
+                onCheckLinkExternal = onCheckLinkExternal,
+                onChooseApkExternal = onChooseApkExternal,
             )
         }
         item { LimitationsCard() }
@@ -420,6 +488,70 @@ private fun ApkCard(
             )
         }
         result?.let { ScanResultCard(it) }
+    }
+}
+
+@Composable
+private fun ExternalScanCard(
+    link: String,
+    linkResult: SecurityScanResult?,
+    apkResult: SecurityScanResult?,
+    apiKey: String,
+    externalConsent: Boolean,
+    busy: Boolean,
+    onApiKeyChange: (String) -> Unit,
+    onExternalConsentChange: (Boolean) -> Unit,
+    onCheckLinkExternal: () -> Unit,
+    onChooseApkExternal: () -> Unit,
+) {
+    SectionCard(
+        title = stringResource(R.string.external_scan_title),
+        description = stringResource(R.string.external_scan_description),
+    ) {
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = onApiKeyChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.external_api_key_hint)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(
+                checked = externalConsent,
+                onCheckedChange = onExternalConsentChange,
+            )
+            Text(
+                stringResource(R.string.external_upload_consent),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            stringResource(R.string.external_api_key_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            onClick = onCheckLinkExternal,
+            enabled = !busy && link.isNotBlank() && apiKey.isNotBlank() && externalConsent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                if (busy) stringResource(R.string.action_working)
+                else stringResource(R.string.external_check_link),
+            )
+        }
+        OutlinedButton(
+            onClick = onChooseApkExternal,
+            enabled = !busy && apiKey.isNotBlank() && externalConsent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.external_choose_apk))
+        }
+        linkResult?.let { ScanResultCard(it, includeLocal = false) }
+        apkResult?.let { ScanResultCard(it, includeLocal = false) }
     }
 }
 
@@ -637,8 +769,12 @@ private fun PermissionReviewRow(review: PermissionReview) {
 }
 
 @Composable
-private fun ScanResultCard(result: SecurityScanResult) {
-    var showPermissions by rememberSaveable(result.subject) { mutableStateOf(false) }
+private fun ScanResultCard(
+    result: SecurityScanResult,
+    includeLocal: Boolean = true,
+) {
+    val resultKey = "${result.subject}:${result.source.name}:$includeLocal"
+    var showPermissions by rememberSaveable(resultKey) { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -652,57 +788,392 @@ private fun ScanResultCard(result: SecurityScanResult) {
             )
             Text(result.subject, style = MaterialTheme.typography.bodyMedium)
             Text(
+                when (result.source) {
+                    ScanSource.LOCAL -> stringResource(R.string.scan_source_local)
+                    ScanSource.EXTERNAL_PROVIDER ->
+                        stringResource(R.string.scan_source_external_provider)
+                    ScanSource.EXTERNAL_SANDBOX -> stringResource(R.string.scan_source_external)
+                    ScanSource.ADB_EMULATOR -> stringResource(R.string.scan_source_adb)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
                 resultHeadline(result),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = verdictColor(result.report.verdict),
             )
-            result.details.forEach { detail ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            result.externalAnalysis?.let { analysis ->
+                ExternalAnalysisSection(analysis, resultKey)
+            }
+            if (includeLocal && result.externalAnalysis != null) {
+                Text(
+                    stringResource(R.string.local_details_heading),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (includeLocal) {
+                result.details.forEach { detail ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            detail.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(detail.value, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (result.permissionReviews.isNotEmpty() || result.otherPermissions.isNotEmpty()) {
+                    TextButton(
+                        onClick = { showPermissions = !showPermissions },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (showPermissions) stringResource(R.string.hide_requested_permissions)
+                            else stringResource(
+                                R.string.show_requested_permissions,
+                                result.permissionReviews.size + result.otherPermissions.size,
+                            ),
+                        )
+                    }
+                    if (showPermissions) {
+                        Text(
+                            stringResource(R.string.local_manifest_permissions_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        result.permissionReviews.forEach { review -> PermissionReviewRow(review) }
+                        result.otherPermissions.forEach { review -> PermissionReviewRow(review) }
+                    }
+                }
+                result.report.evidence.forEach { code ->
                     Text(
-                        detail.label,
-                        style = MaterialTheme.typography.labelSmall,
+                        "• ${evidenceLabel(code)}",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(detail.value, style = MaterialTheme.typography.bodyMedium)
                 }
-            }
-            if (result.permissionReviews.isNotEmpty() || result.otherPermissions.isNotEmpty()) {
-                TextButton(
-                    onClick = { showPermissions = !showPermissions },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        if (showPermissions) stringResource(R.string.hide_requested_permissions)
-                        else stringResource(
-                            R.string.show_requested_permissions,
-                            result.permissionReviews.size + result.otherPermissions.size,
-                        ),
-                    )
-                }
-                if (showPermissions) {
-                    result.permissionReviews.forEach { review -> PermissionReviewRow(review) }
-                    result.otherPermissions.forEach { review -> PermissionReviewRow(review) }
-                }
-            }
-            result.report.evidence.forEach { code ->
-                Text(
-                    "• ${evidenceLabel(code)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
 }
 
 @Composable
+private fun ExternalAnalysisSection(
+    analysis: ExternalSandboxAnalysis,
+    resultKey: String,
+) {
+    var showFindings by rememberSaveable("$resultKey:findings") { mutableStateOf(false) }
+    var showBehavior by rememberSaveable("$resultKey:behavior") { mutableStateOf(false) }
+    var showPermissions by rememberSaveable("$resultKey:permissions") { mutableStateOf(false) }
+    var showSuspicious by rememberSaveable("$resultKey:suspicious") { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            stringResource(R.string.external_analysis_heading),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            stringResource(R.string.external_provider_format, analysis.provider),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            stringResource(
+                R.string.external_status_format,
+                externalStatusLabel(analysis.status),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (analysis.analysisId.isNotBlank()) {
+            Text(
+                stringResource(R.string.external_analysis_id_format, analysis.analysisId),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        if (analysis.hasEngineStats()) {
+            Text(
+                externalEngineSummary(analysis),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        analysis.error?.let { code ->
+            Text(
+                stringResource(
+                    R.string.external_error_format,
+                    stringResource(ExternalErrorPolicy.messageResource(code)),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        analysis.reportUrl?.let { url ->
+            Text(
+                stringResource(R.string.external_report_format, url),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        if (analysis.findings.isNotEmpty()) {
+            TextButton(
+                onClick = { showFindings = !showFindings },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (showFindings) stringResource(R.string.external_findings_hide)
+                    else stringResource(
+                        R.string.external_findings_show,
+                        analysis.findings.size,
+                    ),
+                )
+            }
+            if (showFindings) {
+                analysis.findings.forEach { finding ->
+                    val category = finding.value.substringBefore(':')
+                    val rawResult = finding.value.substringAfter(':', "").trim()
+                    Text(
+                        buildString {
+                            append(finding.label).append(": ")
+                            append(externalCategoryLabel(category))
+                            if (rawResult.isNotBlank()) append(" — ").append(rawResult)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        when (analysis.behaviorStatus) {
+            ExternalBehaviorStatus.NOT_APPLICABLE -> Text(
+                stringResource(R.string.external_behavior_not_applicable),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ExternalBehaviorStatus.UNAVAILABLE -> Text(
+                stringResource(R.string.external_behavior_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ExternalBehaviorStatus.AVAILABLE -> {
+                if (analysis.behavior.isEmpty()) {
+                    Text(
+                        stringResource(R.string.external_behavior_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    TextButton(
+                        onClick = { showBehavior = !showBehavior },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (showBehavior) stringResource(R.string.external_behavior_hide)
+                            else stringResource(
+                                R.string.external_behavior_show,
+                                analysis.behavior.size,
+                            ),
+                        )
+                    }
+                    if (showBehavior) {
+                        analysis.behavior.forEach { observation ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    externalBehaviorLabel(observation.label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(observation.value, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (analysis.requestedPermissions.isNotEmpty()) {
+            TextButton(
+                onClick = { showPermissions = !showPermissions },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (showPermissions) stringResource(R.string.external_requested_permissions_hide)
+                    else stringResource(
+                        R.string.external_requested_permissions_show,
+                        analysis.requestedPermissions.size,
+                    ),
+                )
+            }
+            if (showPermissions) {
+                Text(
+                    stringResource(R.string.external_requested_permissions_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                analysis.requestedPermissions.forEach { permission ->
+                    PermissionReviewRow(
+                        PermissionReviewPolicy.review(permission, AppCategory.UNDEFINED)
+                            .copy(granted = null),
+                    )
+                }
+            }
+        } else if (analysis.behaviorStatus == ExternalBehaviorStatus.AVAILABLE) {
+            Text(
+                stringResource(R.string.external_no_requested_permissions),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (analysis.behaviorStatus == ExternalBehaviorStatus.UNAVAILABLE) {
+            Text(
+                stringResource(R.string.external_requested_permissions_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (analysis.suspiciousBehavior.isNotEmpty()) {
+            TextButton(
+                onClick = { showSuspicious = !showSuspicious },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (showSuspicious) stringResource(R.string.external_suspicious_hide)
+                    else stringResource(
+                        R.string.external_suspicious_show,
+                        analysis.suspiciousBehavior.size,
+                    ),
+                )
+            }
+            if (showSuspicious) {
+                analysis.suspiciousBehavior.forEach { finding ->
+                    Text(
+                        "${externalBehaviorLabel(finding.label)}: ${finding.value}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        } else if (analysis.behaviorStatus == ExternalBehaviorStatus.AVAILABLE) {
+            Text(
+                stringResource(R.string.external_suspicious_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (analysis.behaviorStatus == ExternalBehaviorStatus.UNAVAILABLE) {
+            Text(
+                stringResource(R.string.external_suspicious_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        analysis.providerNote?.let { note ->
+            Text(
+                externalProviderNote(note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun ExternalSandboxAnalysis.hasEngineStats(): Boolean =
+    maliciousEngines != null || suspiciousEngines != null || harmlessEngines != null ||
+        undetectedEngines != null || totalEngines != null
+
+@Composable
+private fun externalEngineSummary(analysis: ExternalSandboxAnalysis): String {
+    val unknown = stringResource(R.string.external_count_unknown)
+    fun count(value: Int?): String = value?.toString() ?: unknown
+    return stringResource(
+        R.string.external_engine_summary,
+        count(analysis.maliciousEngines),
+        count(analysis.suspiciousEngines),
+        count(analysis.harmlessEngines),
+        count(analysis.undetectedEngines),
+        count(analysis.totalEngines),
+    )
+}
+
+@Composable
+private fun externalStatusLabel(status: String): String = when (status.lowercase()) {
+    "completed" -> stringResource(R.string.external_status_completed)
+    "queued" -> stringResource(R.string.external_status_queued)
+    "in-progress", "in_progress" -> stringResource(R.string.external_status_in_progress)
+    "failed" -> stringResource(R.string.external_status_failed)
+    "error" -> stringResource(R.string.external_status_error)
+    "not_attempted" -> stringResource(R.string.external_status_not_attempted)
+    else -> stringResource(R.string.external_status_unknown)
+}
+
+@Composable
+private fun externalCategoryLabel(category: String): String = when (category.lowercase()) {
+    "malicious" -> stringResource(R.string.external_category_malicious)
+    "suspicious" -> stringResource(R.string.external_category_suspicious)
+    "harmless" -> stringResource(R.string.external_category_harmless)
+    "undetected" -> stringResource(R.string.external_category_undetected)
+    "timeout", "confirmed-timeout" -> stringResource(R.string.external_category_timeout)
+    "failure" -> stringResource(R.string.external_category_failure)
+    "type-unsupported" -> stringResource(R.string.external_category_unsupported)
+    else -> category
+}
+
+@Composable
+private fun externalBehaviorLabel(code: String): String = when (code) {
+    "commands" -> stringResource(R.string.external_behavior_commands)
+    "files_written" -> stringResource(R.string.external_behavior_files_written)
+    "files_deleted" -> stringResource(R.string.external_behavior_files_deleted)
+    "files_opened" -> stringResource(R.string.external_behavior_files_opened)
+    "activities" -> stringResource(R.string.external_behavior_activities)
+    "highlighted_calls" -> stringResource(R.string.external_behavior_highlighted_calls)
+    "processes_injected" -> stringResource(R.string.external_behavior_processes_injected)
+    "services" -> stringResource(R.string.external_behavior_services)
+    "dns" -> stringResource(R.string.external_behavior_dns)
+    "network" -> stringResource(R.string.external_behavior_network)
+    "final_url" -> stringResource(R.string.external_behavior_final_url)
+    "redirect_chain" -> stringResource(R.string.external_behavior_redirect_chain)
+    "http_status" -> stringResource(R.string.external_behavior_http_status)
+    "response_bytes" -> stringResource(R.string.external_behavior_response_bytes)
+    "url_categories" -> stringResource(R.string.external_behavior_url_categories)
+    "sigma" -> stringResource(R.string.external_behavior_sigma)
+    "signature" -> stringResource(R.string.external_behavior_signature)
+    "ids_alert" -> stringResource(R.string.external_behavior_ids_alert)
+    "sandbox_verdict" -> stringResource(R.string.external_behavior_sandbox_verdict)
+    "url_category" -> stringResource(R.string.external_behavior_url_category)
+    else -> code
+}
+
+@Composable
+private fun externalProviderNote(code: String): String = when (code) {
+    "BEHAVIOR_NOT_AVAILABLE" -> stringResource(R.string.external_note_behavior_unavailable)
+    "URL_OBSERVATIONS_UNAVAILABLE" -> stringResource(R.string.external_note_url_unavailable)
+    "BEHAVIOR_EXCERPT_LIMITED" -> stringResource(R.string.external_note_excerpt_limited)
+    "FINDINGS_EXCERPT_LIMITED" -> stringResource(R.string.external_note_findings_limited)
+    else -> code
+}
+
+@Composable
 private fun resultHeadline(result: SecurityScanResult): String {
     val evidence = result.report.evidence
+    val analysis = result.externalAnalysis
     return when {
-        result.report.verdict == Verdict.MALICIOUS -> verdictLabel(result.report.verdict)
         result.kind == ScanKind.LINK && evidence.contains("INVALID_LINK_SYNTAX") ->
             stringResource(R.string.result_link_invalid)
+        result.kind == ScanKind.APK && evidence.contains("INVALID_APK_STRUCTURE") ->
+            stringResource(R.string.result_apk_invalid)
+        analysis != null && analysis.error == null && (analysis.maliciousEngines ?: 0) > 0 ->
+            stringResource(R.string.result_external_malicious)
+        analysis != null && analysis.error == null && (analysis.suspiciousEngines ?: 0) > 0 ->
+            stringResource(R.string.result_external_suspicious)
+        analysis != null && analysis.error == null && analysis.suspiciousBehavior.isNotEmpty() ->
+            stringResource(R.string.result_external_behavior_review)
+        result.report.verdict == Verdict.MALICIOUS -> verdictLabel(result.report.verdict)
+        analysis != null && analysis.error != null &&
+            analysis.error != "EXTERNAL_NOT_ATTEMPTED_INVALID" ->
+            stringResource(R.string.result_external_error)
+        analysis != null && analysis.error == null &&
+            analysis.maliciousEngines == 0 && analysis.suspiciousEngines == 0 ->
+            stringResource(R.string.result_external_no_detections)
         result.kind == ScanKind.LINK && evidence.contains("LOCAL_DOMAIN_DENYLIST_MATCH") ->
             verdictLabel(result.report.verdict)
         result.kind == ScanKind.LINK && evidence.contains("LINK_NETWORK_INCOMPLETE") ->
@@ -712,8 +1183,6 @@ private fun resultHeadline(result: SecurityScanResult): String {
         result.kind == ScanKind.LINK && evidence.contains("LINK_NETWORK_INSPECTED") ->
             stringResource(R.string.result_link_network_checked)
         result.kind == ScanKind.LINK -> stringResource(R.string.result_link_checked)
-        result.kind == ScanKind.APK && evidence.contains("INVALID_APK_STRUCTURE") ->
-            stringResource(R.string.result_apk_invalid)
         result.kind == ScanKind.APK && evidence.contains("APK_STATIC_INDICATORS_REVIEW") ->
             stringResource(R.string.result_apk_static_review)
         result.kind == ScanKind.APK && evidence.contains("APK_STRUCTURE_CHECK_ONLY") ->
@@ -881,5 +1350,14 @@ private fun evidenceLabel(code: String): String = when (code) {
     "APK_READ_ERROR", "APK_INPUT_ERROR" -> stringResource(R.string.evidence_apk_read_error)
     "KNOWN_BAD_HASH_MATCH" -> stringResource(R.string.evidence_known_bad_hash)
     "ISOLATED_APK_EXECUTION_REQUIRED" -> stringResource(R.string.evidence_isolated_apk_required)
-    else -> stringResource(R.string.evidence_generic)
+    "EXTERNAL_PROVIDER_RESULT" -> stringResource(R.string.evidence_external_provider_result)
+    "EXTERNAL_BEHAVIOR_AVAILABLE" -> stringResource(R.string.evidence_external_behavior_available)
+    "EXTERNAL_BEHAVIOR_UNAVAILABLE" ->
+        stringResource(R.string.evidence_external_behavior_unavailable)
+    "EXTERNAL_SCAN_INCOMPLETE" -> stringResource(R.string.evidence_external_scan_incomplete)
+    else -> if (code.startsWith("EXTERNAL_") || code == "APK_READ_ERROR") {
+        stringResource(ExternalErrorPolicy.messageResource(code))
+    } else {
+        stringResource(R.string.evidence_generic)
+    }
 }

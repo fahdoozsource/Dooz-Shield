@@ -12,14 +12,18 @@ import com.dooz.shield.agents.SaqrAgent
 import com.dooz.shield.common.AgentId
 import com.dooz.shield.common.AgentReport
 import com.dooz.shield.common.EventType
+import com.dooz.shield.common.ExternalSandboxAnalysis
 import com.dooz.shield.common.ScanDetail
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
+import com.dooz.shield.common.ScanSource
 import com.dooz.shield.common.ShieldEvent
 import com.dooz.shield.common.Verdict
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -37,6 +41,7 @@ class SecurityReviewRepository @Inject constructor(
     private val apkInspector: ApkInspector,
     private val androidScanner: AndroidSecurityScanner,
     private val linkNetworkInspector: LinkNetworkInspector = LinkNetworkInspector(),
+    private val externalSandboxClient: ExternalSandboxClient = VirusTotalSandboxClient(),
 ) {
     suspend fun checkLink(
         value: String,
@@ -92,6 +97,109 @@ class SecurityReviewRepository @Inject constructor(
             report = finalReport,
             details = linkDetails(url, network, inspectNetwork),
         )
+    }
+
+    suspend fun checkLinkExternal(
+        value: String,
+        apiKey: String,
+        allowExternalUpload: Boolean,
+    ): SecurityScanResult {
+        val local = checkLink(value)
+        val validationError = ExternalScanPolicy.validationError(apiKey, allowExternalUpload)
+        if (validationError != null) return externalConsentResult(local, validationError)
+        if (!isValidHttpLink(value.trim())) {
+            return externalNotAttemptedResult(local, "EXTERNAL_NOT_ATTEMPTED_INVALID")
+        }
+        return try {
+            val analysis = externalSandboxClient.scanLink(
+                value.trim(),
+                apiKey,
+                allowExternalUpload,
+            )
+            externalResult(local, analysis)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: ExternalSandboxException) {
+            externalErrorResult(local, error.code)
+        } catch (_: Exception) {
+            externalErrorResult(local, "EXTERNAL_NETWORK_ERROR")
+        }
+    }
+
+    suspend fun scanApkExternal(
+        uri: Uri,
+        apiKey: String,
+        allowExternalUpload: Boolean,
+    ): SecurityScanResult = withContext(Dispatchers.IO) {
+        val fileName = displayName(uri)
+        val read = readApkBytes(uri)
+        val readError = read.error
+        if (readError != null) {
+            val localError = errorResult(
+                fileName,
+                readError,
+                if (readError == "APK_FILE_TOO_LARGE") Verdict.DEFERRED else Verdict.ERROR,
+            )
+            val code = if (readError == "APK_FILE_TOO_LARGE") {
+                "EXTERNAL_APK_SIZE_INVALID"
+            } else {
+                "APK_READ_ERROR"
+            }
+            return@withContext externalNotAttemptedResult(localError, code)
+        }
+        val bytes = read.bytes ?: return@withContext externalNotAttemptedResult(
+            errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
+            "APK_READ_ERROR",
+        )
+        val temporary = try {
+            File.createTempFile("dooz-external-", ".apk", context.cacheDir)
+        } catch (_: Exception) {
+            return@withContext externalNotAttemptedResult(
+                errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
+                "APK_READ_ERROR",
+            )
+        }
+        val local = try {
+            temporary.writeBytes(bytes)
+            scanApk(Uri.fromFile(temporary)).copy(subject = fileName)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR)
+        } finally {
+            temporary.delete()
+        }
+        val validationError = ExternalScanPolicy.validationError(apiKey, allowExternalUpload)
+        if (validationError != null) return@withContext externalConsentResult(local, validationError)
+        if (local.report.evidence.contains("APK_FILE_TOO_LARGE")) {
+            return@withContext externalNotAttemptedResult(local, "EXTERNAL_APK_SIZE_INVALID")
+        }
+        if (local.report.evidence.contains("APK_READ_ERROR")) {
+            return@withContext externalNotAttemptedResult(local, "APK_READ_ERROR")
+        }
+        if (local.report.evidence.contains("INVALID_APK_STRUCTURE") ||
+            local.report.verdict == Verdict.ERROR
+        ) {
+            return@withContext externalNotAttemptedResult(local, "EXTERNAL_NOT_ATTEMPTED_INVALID")
+        }
+        if (bytes.isEmpty() || bytes.size.toLong() > VirusTotalSandboxClient.MAX_UPLOAD_BYTES) {
+            return@withContext externalNotAttemptedResult(local, "EXTERNAL_APK_SIZE_INVALID")
+        }
+        return@withContext try {
+            val analysis = externalSandboxClient.scanApk(
+                bytes,
+                fileName,
+                apiKey,
+                allowExternalUpload,
+            )
+            externalResult(local, analysis)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: ExternalSandboxException) {
+            externalErrorResult(local, error.code)
+        } catch (_: Exception) {
+            externalErrorResult(local, "EXTERNAL_NETWORK_ERROR")
+        }
     }
 
     suspend fun scanApk(uri: Uri): SecurityScanResult = withContext(Dispatchers.IO) {
@@ -161,6 +269,115 @@ class SecurityReviewRepository @Inject constructor(
     suspend fun scanInstalledApps() = androidScanner.scanInstalledApps()
 
     fun openAppSettings(packageName: String) = androidScanner.openAppSettings(packageName)
+
+    private fun externalConsentResult(
+        local: SecurityScanResult,
+        code: String,
+    ): SecurityScanResult = externalNotAttemptedResult(local, code)
+
+    private fun externalNotAttemptedResult(
+        local: SecurityScanResult,
+        code: String,
+    ): SecurityScanResult {
+        val preservedVerdict = when (local.report.verdict) {
+            Verdict.MALICIOUS, Verdict.SUSPICIOUS, Verdict.ERROR -> local.report.verdict
+            else -> Verdict.DEFERRED
+        }
+        return local.copy(
+            report = local.report.copy(
+                verdict = preservedVerdict,
+                action = "REVIEW",
+                evidence = (local.report.evidence + code + "EXTERNAL_SCAN_INCOMPLETE").distinct(),
+            ),
+            externalAnalysis = ExternalSandboxAnalysis(
+                provider = "External analysis service",
+                analysisId = "",
+                status = "not_attempted",
+                behaviorStatus = com.dooz.shield.common.ExternalBehaviorStatus.UNAVAILABLE,
+                error = code,
+            ),
+        )
+    }
+
+    private fun externalErrorResult(
+        local: SecurityScanResult,
+        code: String,
+    ): SecurityScanResult {
+        val analysis = ExternalSandboxAnalysis(
+            provider = "External analysis service",
+            analysisId = "",
+            status = "error",
+            behaviorStatus = com.dooz.shield.common.ExternalBehaviorStatus.UNAVAILABLE,
+            error = code,
+        )
+        return externalResult(local, analysis)
+    }
+
+    private fun externalResult(
+        local: SecurityScanResult,
+        analysis: ExternalSandboxAnalysis,
+    ): SecurityScanResult {
+        val externalSuspicious = (analysis.suspiciousEngines ?: 0) > 0 ||
+            analysis.suspiciousBehavior.isNotEmpty()
+        val verdict = when {
+            local.report.verdict == Verdict.MALICIOUS -> Verdict.MALICIOUS
+            local.report.verdict == Verdict.ERROR -> Verdict.ERROR
+            (analysis.maliciousEngines ?: 0) > 0 -> Verdict.MALICIOUS
+            analysis.error != null -> if (local.report.verdict == Verdict.SUSPICIOUS) {
+                Verdict.SUSPICIOUS
+            } else {
+                Verdict.DEFERRED
+            }
+            externalSuspicious || local.report.verdict == Verdict.SUSPICIOUS -> Verdict.SUSPICIOUS
+            else -> Verdict.DEFERRED
+        }
+        val behaviorEvidence = when (analysis.behaviorStatus) {
+            com.dooz.shield.common.ExternalBehaviorStatus.AVAILABLE ->
+                "EXTERNAL_BEHAVIOR_AVAILABLE"
+            com.dooz.shield.common.ExternalBehaviorStatus.UNAVAILABLE ->
+                "EXTERNAL_BEHAVIOR_UNAVAILABLE"
+            com.dooz.shield.common.ExternalBehaviorStatus.NOT_APPLICABLE -> null
+        }
+        return local.copy(
+            report = local.report.copy(
+                verdict = verdict,
+                action = if (verdict == Verdict.MALICIOUS) "WARN" else "REVIEW",
+                evidence = (
+                    local.report.evidence + "EXTERNAL_PROVIDER_RESULT" +
+                        listOfNotNull(behaviorEvidence, analysis.error)
+                    ).distinct(),
+            ),
+            // Local details remain separate in the UI; external facts are in externalAnalysis.
+            source = if (local.kind == ScanKind.APK &&
+                analysis.behaviorStatus == com.dooz.shield.common.ExternalBehaviorStatus.AVAILABLE
+            ) {
+                ScanSource.EXTERNAL_SANDBOX
+            } else {
+                ScanSource.EXTERNAL_PROVIDER
+            },
+            externalAnalysis = analysis,
+        )
+    }
+
+    private fun readApkBytes(uri: Uri): ApkBytesRead {
+        val input = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (_: Exception) {
+            null
+        } ?: return ApkBytesRead(error = "APK_READ_ERROR")
+        return input.use { source ->
+            val output = ByteArrayOutputStream()
+            try {
+                if (!copyLimited(source, output, ApkInspector.DEFAULT_MAX_BYTES)) {
+                    ApkBytesRead(error = "APK_FILE_TOO_LARGE")
+                } else {
+                    ApkBytesRead(bytes = output.toByteArray())
+                }
+            } catch (_: Exception) {
+                ApkBytesRead(error = "APK_READ_ERROR")
+            }
+        }
+    }
 
     private fun networkReport(
         adjusted: AgentReport,
@@ -478,6 +695,11 @@ class SecurityReviewRepository @Inject constructor(
     )
 
     private fun text(id: Int): String = context.getString(id)
+
+    private data class ApkBytesRead(
+        val bytes: ByteArray? = null,
+        val error: String? = null,
+    )
 
     private data class ApkPackageMetadata(
         val packageName: String?,

@@ -109,6 +109,43 @@ data class ScanDetail(
     val value: String,
 )
 
+enum class ScanSource {
+    LOCAL,
+    EXTERNAL_PROVIDER,
+    EXTERNAL_SANDBOX,
+    ADB_EMULATOR,
+}
+
+enum class ExternalBehaviorStatus {
+    NOT_APPLICABLE,
+    AVAILABLE,
+    UNAVAILABLE,
+}
+
+/**
+ * Facts returned by an external isolated analysis provider. Empty behavior means that the
+ * provider returned an empty summary; UNAVAILABLE means that no behavioral conclusion was made.
+ */
+data class ExternalSandboxAnalysis(
+    val provider: String,
+    val analysisId: String,
+    val status: String,
+    val maliciousEngines: Int? = null,
+    val suspiciousEngines: Int? = null,
+    val harmlessEngines: Int? = null,
+    val undetectedEngines: Int? = null,
+    val totalEngines: Int? = null,
+    val reportUrl: String? = null,
+    val findings: List<ScanDetail> = emptyList(),
+    val behavior: List<ScanDetail> = emptyList(),
+    val behaviorStatus: ExternalBehaviorStatus = ExternalBehaviorStatus.NOT_APPLICABLE,
+    val requestedPermissions: List<String> = emptyList(),
+    val suspiciousBehavior: List<ScanDetail> = emptyList(),
+    /** A stable, localizable note code; never a raw provider response. */
+    val providerNote: String? = null,
+    val error: String? = null,
+)
+
 data class SecurityScanResult(
     val kind: ScanKind,
     val subject: String,
@@ -117,6 +154,8 @@ data class SecurityScanResult(
     val details: List<ScanDetail> = emptyList(),
     val permissionReviews: List<PermissionReview> = emptyList(),
     val otherPermissions: List<PermissionReview> = emptyList(),
+    val source: ScanSource = ScanSource.LOCAL,
+    val externalAnalysis: ExternalSandboxAnalysis? = null,
 )
 
 enum class PermissionAssessment {
