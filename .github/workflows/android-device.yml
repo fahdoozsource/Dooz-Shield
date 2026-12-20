@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - .github/workflows/android-device.yml
+      - app/src/main/**
+      - app/src/test/**
       - app/src/androidTest/**
       - app/build.gradle.kts
       - gradle/libs.versions.toml
