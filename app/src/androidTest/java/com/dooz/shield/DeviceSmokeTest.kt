@@ -14,7 +14,6 @@ import com.dooz.shield.security.ApkInspector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -81,17 +80,18 @@ class DeviceSmokeTest {
             context.packageName,
             0,
         ).applicationInfo?.sourceDir
-        requireNotNull(installedApk) { "Installed APK path is unavailable" }
-        val selectedApk = android.net.Uri.fromFile(java.io.File(installedApk))
+        val apkPath = requireNotNull(installedApk) { "Installed APK path is unavailable" }
+        val selectedApk = android.net.Uri.fromFile(java.io.File(apkPath))
         val result = runBlocking {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                ApkInspector.inspect(context.contentResolver, selectedApk)
+                val input = requireNotNull(context.contentResolver.openInputStream(selectedApk))
+                input.use { ApkInspector().inspect(it, apkPath) }
             }
         }
 
-        assertNotNull(result.sha256)
+        assertTrue(result.sha256.isNotBlank())
         assertTrue(result.sizeBytes > 0)
-        assertTrue(result.manifestBytes > 0)
+        assertTrue(result.structureValid)
     }
 
     private fun verifyLocale(

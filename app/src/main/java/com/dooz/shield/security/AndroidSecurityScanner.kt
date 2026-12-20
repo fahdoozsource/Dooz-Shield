@@ -32,6 +32,7 @@ class AndroidSecurityScanner @Inject constructor(
         }
         val risks = packages.mapNotNull { pkg ->
             val permissions = pkg.requestedPermissions.orEmpty()
+                .map { permission -> permission.substringAfterLast('.') }
                 .filter { permission -> permission in HIGH_RISK_PERMISSIONS }
                 .distinct()
                 .sorted()
