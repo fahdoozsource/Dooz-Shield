@@ -46,6 +46,30 @@ class ShieldViewModel @Inject constructor(
         }
     }
 
+    fun checkLinkExternal(
+        value: String,
+        apiKey: String,
+        allowExternalUpload: Boolean,
+    ) {
+        val url = value.trim()
+        if (url.isBlank()) return
+        runScan {
+            val result = repository.checkLinkExternal(url, apiKey, allowExternalUpload)
+            _results.update { current -> (listOf(result) + current).take(50) }
+        }
+    }
+
+    fun scanApkExternal(
+        uri: Uri,
+        apiKey: String,
+        allowExternalUpload: Boolean,
+    ) {
+        runScan {
+            val result = repository.scanApkExternal(uri, apiKey, allowExternalUpload)
+            _results.update { current -> (listOf(result) + current).take(50) }
+        }
+    }
+
     fun refreshAppRisks() {
         runScan {
             _appScan.value = repository.scanInstalledApps()

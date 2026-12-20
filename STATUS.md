@@ -1,47 +1,49 @@
 # Dooz Shield status
 
-Date: 2026-12-20
-Branch: `arena/e9e0e656-dooz-shield`
-Pull request: [#5](https://github.com/fahdoozsource/Dooz-Shield/pull/5)
+Date: 2026-12-20  
+Branch: `arena/e9e0e656-dooz-shield`  
+Pull request: [#6](https://github.com/fahdoozsource/Dooz-Shield/pull/6) — see the PR for the current head and checks.
 
-## Current phase: native Android deep review
+## Current phase: hybrid local and isolated external review
 
-The native app now has separate Home, Scan, and Apps sections so link/APK tools and installed-app review do not crowd the main screen.
+The native app has separate Home, Scan, and Apps sections. Link/APK tools and installed-app review do not crowd the main screen.
 
-- Link checks retain local URL-syntax and denylist results. With explicit user consent, the native app can perform bounded HTTP inspection: manual redirects, TLS cipher, HTTP status, content type, and a limited content prefix. It does not render pages or execute JavaScript. Network failure and incomplete content are reported as incomplete evidence, not as proof of safety or malware.
-- User-selected APK inspection includes size, SHA-256, ZIP/manifest facts, bounded DEX and signature-file facts, package/component/signature metadata when Android can read it, and conservative static review indicators. Static indicators are not malicious verdicts and do not constitute a complete antivirus scan.
+- Local link checks retain URL-syntax and denylist results. With explicit consent, bounded HTTP inspection can report redirects, TLS cipher, HTTP status, content type, and a limited content prefix. It does not render pages or execute JavaScript.
+- Local APK inspection includes size, SHA-256, ZIP/manifest facts, bounded DEX and signature-file facts, package/component/signature metadata when Android can read it, and conservative static review indicators. Static indicators are not malicious verdicts or a complete antivirus scan.
+- The optional external section uses VirusTotal only after a user-supplied API key and explicit upload consent. The key is transient memory only and is cleared after the request is handed to the ViewModel. Local static details and external provider facts are labeled separately.
+- External results can include engine counts and findings, provider URL redirect/HTTP observations, APK sandbox behavior, sandbox-requested runtime permissions, and provider-flagged malicious or suspicious behavior. These fields are shown only when the provider actually returns them. Missing behavior data is reported as unavailable, not as safe. A provider sandbox verdict of malicious is classified as malicious rather than downgraded to suspicious.
 - Installed-app review lists apps visible under Android package-visibility rules. It shows system/user origin and install source only when Android provides evidence, requested versus granted permission state when available, possible purpose, and expected/review/possible-extra assessments. Details are expandable rather than truncated raw lists.
-- The separate browser reference remains browser-local and unchanged: URL syntax and selected-file structure/SHA-256 checks only, without opening destinations, executing files, or inspecting installed Android apps.
+- The browser reference remains browser-local: URL syntax and selected-file structure/SHA-256 checks only, without opening destinations, executing files, uploading inputs, or inspecting installed Android apps.
 
-Behavioral APK execution is not performed inside the phone app. `tools/isolated_apk_scan.py` is an optional host-side companion for a verified ADB emulator. It requires explicit `--execute`, refuses physical devices and pre-existing packages, does not upload the APK, collects bounded package/log evidence, and attempts cleanup. See `tools/README.md`.
+On-device behavioral APK execution remains separate from the phone app. `tools/isolated_apk_scan.py` is an optional host-side companion for a verified ADB emulator. It requires explicit `--execute`, refuses physical devices and pre-existing packages, does not upload the APK, collects bounded package/log evidence, and attempts cleanup. VirusTotal's external sandbox is a different provider result and is not a local ADB run. See `tools/README.md`.
 
 This is still a development build, not a complete antivirus or anti-hacking product. It does not automatically block viruses, intercept downloads, revoke permissions, delete other apps' files, or guarantee prevention of data theft.
 
 ## Verified native validation
 
-- GitHub Actions PR #5 run [50687870698](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687870698) passed `verify` and `android` at commit `d99170f`.
-- The Android job passed 24 JVM tests, including the new link-network and APK static-inspection tests, and assembled and inspected the debug and instrumentation APKs.
-- Emulator run [50687866790](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50687866790) passed 8 API 35 instrumentation tests, including visible-app review and network-consent behavior.
-- Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (209 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (224 keys across three locales and 31 UI hooks).
-- The isolated companion passed 4 local safety/parsing tests with `python3 -m unittest discover -s tools -p 'test_*.py' -v`; CI also runs this step. A real behavioral APK run on an emulator has not been performed.
-- A JVM test uses a local `ServerSocket` to verify redirect following, bounded content reading, and review indicators without contacting an external site.
-- XML parsing and `git diff --check` passed for the manifest, string resources, and patch.
+- PR #6 CI is the source of truth for the current head. The hybrid implementation at `6c183f1` passed CI run [50693177275](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693177275), including `verify` and `android`; its separate emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) also passed.
+- The Android job passed 34 JVM tests, including provider parsing, consent, and loopback-only link/APK HTTP-flow tests, and assembled and inspected the debug and instrumentation APKs. Build annotations are nondeterministic; use the current run's annotations for artifact size and SHA-256.
+- Emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) passed 8 API 35 instrumentation tests, including visible-app review and network-consent behavior.
+- Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (308 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (224 keys across three locales and 31 UI hooks).
+- The isolated companion passed 4 local safety/parsing tests with `python3 -m unittest discover -s tools -p 'test_*.py' -v`; CI also runs this step.
+- XML parsing and `git diff --check` passed for the string resources and patch.
 
 ## Scope and honest assessment
 
-- Link network inspection requires consent and does not provide destination reputation, a complete attack simulation, or a safety guarantee. Cleartext HTTP may be blocked by Android network policy and is reported as an error rather than hidden.
-- APK static analysis does not execute the file or search an external malware database. A valid structure or absence of a heuristic indicator is not proof of safety.
-- Behavioral analysis requires a separate verified emulator/ADB session. The companion's tests validate safety guards and parsing, not a real malware execution run.
+- No API key was supplied during this work. No live VirusTotal request, APK upload, selected-APK execution, or live provider verdict was performed. The new HTTP tests use only a loopback fake server and do not claim a real provider scan.
+- VirusTotal engine results are provider evidence, not a guarantee of safety or a complete antivirus verdict. A zero-detection result is still not proof of safety.
+- Link reputation and provider HTTP observations are not a full browser attack simulation. APK dynamic behavior, runtime permissions, and suspicious-behavior fields depend on provider availability and may be unavailable for a new or unsupported sample.
+- APK static analysis does not execute the file on the phone. The external flow inspects and uploads the same bounded byte snapshot, but the provider's analysis environment is separate from the user's device.
+- Behavioral analysis on a dedicated emulator still requires the separate verified ADB companion. Its tests validate safety guards and parsing, not a real malware execution run.
 - Permission review is limited by Android package visibility. Origin, install source, and grant state are shown only when known; unknown values are not guessed. Category-based assessments are advisory hints, not proof of purpose or maliciousness.
-- Complete protection still needs a vetted threat-intelligence feed, appropriate Android integration, native interception where safe, and an independent security review.
 
 ## Pending / not yet verified
 
-- Physical-device installation and visual testing of the new Home/Scan/Apps navigation, Arabic RTL, English LTR, document picking, network consent, and opening app settings.
+- A live, consent-based VirusTotal test with a user-supplied key and a benign test link/APK, checking the actual returned engine and behavior fields.
+- Physical-device installation and visual testing of navigation, Arabic RTL, English LTR, document picking, external consent/key handling, and opening app settings.
 - Real-device permission revocation, offline behavior, battery/thermal behavior, signature rejection, and screen-off behavior.
 - A real behavioral APK run on a dedicated emulator using the companion, followed by independent security review.
-- Optional external antivirus/reputation integration, if explicitly desired later, with user consent and privacy review.
 
 ## Historical reference
 
-PR #4 and the earlier `debug-latest` release do not validate the new deep-review UI or scanners. The public release asset must be checked after any future publish; a CI artifact alone is not a public download link.
+PR #5 was merged at `c9315aff2118ce9d21dfc17616a80194d9ae6047`. Earlier `debug-latest` release assets and PR #4 do not validate the current hybrid implementation. A CI artifact alone is not a public download link; any future release asset must be checked separately.
