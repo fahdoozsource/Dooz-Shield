@@ -121,9 +121,8 @@ jobs:
             exit 1
           fi
           adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am start -W -n com.dooz.shield/.MainActivity
-          adb shell am instrument -w -r com.dooz.shield.test/androidx.test.runner.AndroidJUnitRunner
+          ./gradlew connectedDebugAndroidTest --stacktrace
           echo "::notice::DOOZ_DEVICE_SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r\n')"
           echo "::notice::DOOZ_DEVICE_MODEL=$(adb shell getprop ro.product.model | tr -d '\r\n ' | tr ' ' '_')"
       - name: Summarize device test results
