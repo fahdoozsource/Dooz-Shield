@@ -156,7 +156,7 @@ private fun HeroCard() {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = Color.White.copy(alpha = 0.16), shape = CircleShape) {
+                    Surface(color = Color.White.copy(alpha = 0.16f), shape = CircleShape) {
                         Icon(
                             painter = androidx.compose.ui.res.painterResource(R.drawable.ic_shield),
                             contentDescription = null,
@@ -165,7 +165,7 @@ private fun HeroCard() {
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Surface(color = Color.White.copy(alpha = 0.18), shape = RoundedCornerShape(50)) {
+                    Surface(color = Color.White.copy(alpha = 0.18f), shape = RoundedCornerShape(50)) {
                         Text(
                             text = stringResource(R.string.hero_demo_badge),
                             color = Color.White,
@@ -176,7 +176,7 @@ private fun HeroCard() {
                 }
                 Text(
                     text = stringResource(R.string.hero_eyebrow),
-                    color = Color.White.copy(alpha = 0.78),
+                    color = Color.White.copy(alpha = 0.78f),
                     style = MaterialTheme.typography.labelMedium,
                     letterSpacing = 1.1.sp,
                 )
@@ -187,12 +187,12 @@ private fun HeroCard() {
                 )
                 Text(
                     text = stringResource(R.string.hero_description),
-                    color = Color.White.copy(alpha = 0.88),
+                    color = Color.White.copy(alpha = 0.88f),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
                     text = stringResource(R.string.hero_privacy),
-                    color = Color.White.copy(alpha = 0.78),
+                    color = Color.White.copy(alpha = 0.78f),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
