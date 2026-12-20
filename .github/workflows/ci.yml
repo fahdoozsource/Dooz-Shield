@@ -78,6 +78,9 @@ jobs:
         run: |
           if [[ -f build.log ]]; then
             tail -n 200 build.log
+            grep -E -i '(^e: |error:|FAILED|Compilation error|tests? .*failed|failures?)' build.log | tail -n 80 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
           else
             echo "::error::Android build log is missing"
           fi
