@@ -78,6 +78,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
+          exec > >(tee device-step.log) 2>&1
           "$ANDROID_HOME/emulator/emulator" -avd dooz-device-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -partition-size 4096 > emulator.log 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
@@ -153,6 +154,10 @@ jobs:
             echo '--- Gradle build log (last 200 lines) ---'
             tail -n 200 build.log
           fi
+          if [[ -f device-step.log ]]; then
+            echo '--- Device step diagnostics ---'
+            tail -c 24000 device-step.log | base64 -w0 | fold -w 3000 | awk '{printf "::error::DOOZSTEP:%d:%s\n", NR - 1, $0}'
+          fi
           if [[ -f emulator.log ]]; then
             echo '--- Emulator log diagnostics ---'
             tail -c 24000 emulator.log | base64 -w0 | fold -w 3000 | awk '{printf "::error::DOOZEMULATOR:%d:%s\n", NR - 1, $0}'
@@ -166,4 +171,5 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             emulator.log
+            device-step.log
           if-no-files-found: warn
