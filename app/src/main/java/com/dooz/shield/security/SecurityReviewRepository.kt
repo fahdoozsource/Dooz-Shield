@@ -140,7 +140,7 @@ class SecurityReviewRepository @Inject constructor(
             confidence = if (verdict == Verdict.DEFERRED) 0.35f else baseReport.confidence,
             evidence = (
                 baseReport.evidence.filterNot { it == "LOCAL_HASH_CHECK_ONLY" } +
-                    structureEvidence +
+                    structureEvidence + "ISOLATED_APK_EXECUTION_REQUIRED" +
                     if (hasStaticIndicators) "APK_STATIC_INDICATORS_REVIEW" else ""
                 ).filter { it.isNotBlank() }.distinct(),
         )

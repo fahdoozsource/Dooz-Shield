@@ -154,6 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         "limitations": [
             "Observational evidence only; this is not a complete malware verdict.",
             "The operator must verify emulator isolation and network configuration.",
+            "The observation window is short; delayed behavior may be missed.",
             "No APK or report was uploaded to an external service.",
         ],
     }
@@ -172,6 +173,11 @@ def main(argv: list[str] | None = None) -> int:
 
         install = adb(args.adb, args.device, "install", str(apk), timeout=120)
         if install.returncode != 0:
+            after_failure = adb(
+                args.adb, args.device, "shell", "pm", "path", args.package, timeout=15
+            )
+            installed = "package:" in output_text(after_failure)
+            report["installed"] = installed
             raise RuntimeError(f"ADB install failed: {output_text(install).strip()}")
         installed = True
         report["installed"] = True
