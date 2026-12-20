@@ -98,6 +98,31 @@ data class ManagerDebugState(
     val screenOffCount: Int = 0,
 )
 
+enum class ScanKind {
+    LINK,
+    APK,
+}
+
+/** A user-facing result. Internal agent names and raw diagnostics stay out of the UI. */
+data class SecurityScanResult(
+    val kind: ScanKind,
+    val subject: String,
+    val report: AgentReport,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
+data class AppRiskItem(
+    val packageName: String,
+    val label: String,
+    val permissions: List<String>,
+)
+
+data class AppPermissionScan(
+    val scannedCount: Int,
+    val risks: List<AppRiskItem>,
+    val error: String? = null,
+)
+
 interface Agent {
     val id: AgentId
     val handles: Set<EventType>

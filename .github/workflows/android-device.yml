@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - .github/workflows/android-device.yml
+      - app/src/main/**
+      - app/src/test/**
       - app/src/androidTest/**
       - app/build.gradle.kts
       - gradle/libs.versions.toml
@@ -156,6 +158,11 @@ jobs:
           if [[ -f build.log ]]; then
             echo '--- Gradle build log (last 200 lines) ---'
             tail -n 200 build.log
+            grep -Ei '(^e: |error|exception|failed|failure|could not|caused by|what went wrong|execution failed)' build.log | tail -n 60 | while IFS= read -r line; do
+              if [[ -n "$line" ]]; then
+                echo "::error::${line}"
+              fi
+            done
           fi
           if [[ -f device-step.log ]]; then
             echo '--- Device step log (last 200 lines) ---'
@@ -175,4 +182,5 @@ jobs:
             app/build/outputs/androidTest-results/
             emulator.log
             device-step.log
+            build.log
           if-no-files-found: warn

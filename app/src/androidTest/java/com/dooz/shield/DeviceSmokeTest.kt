@@ -10,9 +10,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dooz.shield.data.BaselineStore
+import com.dooz.shield.security.ApkInspector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,13 +46,13 @@ class DeviceSmokeTest {
                 localeManager = localeManager,
                 locales = LocaleList(Locale.ENGLISH),
                 expectedDirection = View.LAYOUT_DIRECTION_LTR,
-                expectedTitle = "Your phone. Clear decisions.",
+                expectedTitle = "Review your phone, step by step.",
             )
             verifyLocale(
                 localeManager = localeManager,
                 locales = LocaleList(Locale.forLanguageTag("ar-EG")),
                 expectedDirection = View.LAYOUT_DIRECTION_RTL,
-                expectedTitle = "تليفوني. قرارات واضحة.",
+                expectedTitle = "افحص هاتفك، بخطوات واضحة.",
             )
         } finally {
             localeManager.applicationLocales = previousLocales
@@ -69,6 +71,27 @@ class DeviceSmokeTest {
         } finally {
             store.setExpectedSignature(previous)
         }
+    }
+
+    @Test
+    fun selectedApkCanBeInspectedOnDevice() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val installedApk = context.packageManager.getPackageInfo(
+            context.packageName,
+            0,
+        ).applicationInfo?.sourceDir
+        val apkPath = requireNotNull(installedApk) { "Installed APK path is unavailable" }
+        val selectedApk = android.net.Uri.fromFile(java.io.File(apkPath))
+        val result = runBlocking {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val input = requireNotNull(context.contentResolver.openInputStream(selectedApk))
+                input.use { ApkInspector().inspect(it, apkPath) }
+            }
+        }
+
+        assertTrue(result.sha256.isNotBlank())
+        assertTrue(result.sizeBytes > 0)
+        assertTrue(result.structureValid)
     }
 
     private fun verifyLocale(

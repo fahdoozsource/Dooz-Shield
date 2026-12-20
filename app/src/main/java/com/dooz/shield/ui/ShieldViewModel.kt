@@ -1,100 +1,78 @@
 package com.dooz.shield.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dooz.shield.common.EventType
-import com.dooz.shield.common.ShieldEvent
-import com.dooz.shield.core.manager.EventBus
-import com.dooz.shield.core.manager.Manager
-import com.dooz.shield.data.SignatureBaseline
+import com.dooz.shield.common.AppPermissionScan
+import com.dooz.shield.common.SecurityScanResult
+import com.dooz.shield.security.SecurityReviewRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
 class ShieldViewModel @Inject constructor(
-    private val manager: Manager,
-    private val bus: EventBus,
-    private val baseline: SignatureBaseline,
+    private val repository: SecurityReviewRepository,
 ) : ViewModel() {
-    val timeline = manager.timeline
-    val debug = manager.debug
-    val state = manager.state
-    private val _demoRunning = MutableStateFlow(false)
-    val demoRunning: StateFlow<Boolean> = _demoRunning
+    private val _results = MutableStateFlow<List<SecurityScanResult>>(emptyList())
+    val results: StateFlow<List<SecurityScanResult>> = _results
 
-    /** A clearly labelled local demonstration of the deterministic event sequence. */
-    fun runDemo() {
-        if (!_demoRunning.compareAndSet(false, true)) return
-        viewModelScope.launch {
-            try {
-                val id = UUID.randomUUID().toString()
-                val baselinePayload = runCatching { baseline.payload() }.getOrDefault(emptyMap())
-                val events = listOf(
-                    ShieldEvent(
-                        type = EventType.BASELINE,
-                        source = "guided_demo",
-                        dedupKey = "demo-baseline:$id",
-                        payload = baselinePayload,
-                    ),
-                    ShieldEvent(
-                        type = EventType.FILE_SCAN,
-                        source = "guided_demo",
-                        dedupKey = "demo-file:$id",
-                        payload = mapOf(
-                            "sha256" to "dooz-local-demo-artifact",
-                            "size" to "32",
-                            "entropy" to "2.0",
-                        ),
-                    ),
-                    ShieldEvent(
-                        type = EventType.LINK_CLICKED,
-                        source = "guided_demo",
-                        dedupKey = "demo-link:$id",
-                        payload = mapOf("url" to "https://example.com/"),
-                    ),
-                    ShieldEvent(
-                        type = EventType.PERMISSION_ACCESSED,
-                        source = "guided_demo",
-                        dedupKey = "demo-permission:$id",
-                        payload = mapOf("permission" to "CAMERA", "purpose" to "background"),
-                    ),
-                    ShieldEvent(
-                        type = EventType.DELTA_REFRESH,
-                        source = "guided_demo",
-                        dedupKey = "demo-delta:$id",
-                    ),
-                    ShieldEvent(
-                        type = EventType.SCREEN_OFF,
-                        source = "guided_demo",
-                        dedupKey = "demo-screen-off:$id",
-                    ),
-                )
-                events.forEach { bus.publish(it) }
-                bus.awaitIdle()
-            } finally {
-                _demoRunning.value = false
-            }
-        }
-    }
+    private val _appScan = MutableStateFlow<AppPermissionScan?>(null)
+    val appScan: StateFlow<AppPermissionScan?> = _appScan
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy
+
+    private val _error = MutableStateFlow(false)
+    val error: StateFlow<Boolean> = _error
 
     fun checkLink(value: String) {
         val url = value.trim()
-        if (url.isEmpty()) return
-        bus.publish(
-            ShieldEvent(
-                type = EventType.LINK_CLICKED,
-                source = "user_link_check",
-                dedupKey = "user-link:${UUID.randomUUID()}",
-                payload = mapOf("url" to url),
-            ),
-        )
+        if (url.isBlank()) return
+        runScan {
+            val result = repository.checkLink(url)
+            _results.update { current -> (listOf(result) + current).take(50) }
+        }
     }
 
-    fun sleepNow() {
-        viewModelScope.launch { manager.screenOff() }
+    fun scanApk(uri: Uri) {
+        runScan {
+            val result = repository.scanApk(uri)
+            _results.update { current -> (listOf(result) + current).take(50) }
+        }
+    }
+
+    fun refreshAppRisks() {
+        runScan {
+            _appScan.value = repository.scanInstalledApps()
+        }
+    }
+
+    fun openAppSettings(packageName: String) {
+        try {
+            repository.openAppSettings(packageName)
+        } catch (_: Exception) {
+            _error.value = true
+        }
+    }
+
+    private fun runScan(block: suspend () -> Unit) {
+        if (!_busy.compareAndSet(false, true)) return
+        _error.value = false
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _error.value = true
+            } finally {
+                _busy.value = false
+            }
+        }
     }
 }

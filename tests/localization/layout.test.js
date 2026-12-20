@@ -7,7 +7,8 @@ const css = await readFile(new URL('../../platform/shared/ui/styles.css', import
 
 test('UI uses translation hooks instead of hardcoded visible hero copy', () => {
   assert.match(html, /data-i18n="hero\.title"/);
-  assert.match(html, /data-i18n="timeline\.title"/);
+  assert.match(html, /data-i18n="reference\.title"/);
+  assert.doesNotMatch(html, /data-i18n="status\.protected"/);
   assert.doesNotMatch(html, /<h1[^>]*>\s*Your phone/);
   assert.match(html, /data-i18n-content="app\.description"/);
 });

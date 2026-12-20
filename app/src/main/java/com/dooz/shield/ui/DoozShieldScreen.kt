@@ -1,12 +1,11 @@
 package com.dooz.shield.ui
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -35,39 +34,42 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dooz.shield.R
-import com.dooz.shield.common.AgentId
-import com.dooz.shield.common.EventType
-import com.dooz.shield.common.LifecycleState
-import com.dooz.shield.common.ManagerDebugState
-import com.dooz.shield.common.TimelineEntry
+import com.dooz.shield.common.AppRiskItem
+import com.dooz.shield.common.SecurityScanResult
+import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.Verdict
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DoozShieldScreen(viewModel: ShieldViewModel) {
-    val timeline by viewModel.timeline.collectAsState()
-    val debug by viewModel.debug.collectAsState()
-    val state by viewModel.state.collectAsState()
-    val demoRunning by viewModel.demoRunning.collectAsState()
+    val results by viewModel.results.collectAsState()
+    val appScan by viewModel.appScan.collectAsState()
+    val busy by viewModel.busy.collectAsState()
+    val error by viewModel.error.collectAsState()
     var link by rememberSaveable { mutableStateOf("") }
+    val apkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri -> uri?.let(viewModel::scanApk) },
+    )
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold)
+                        Text(
+                            stringResource(R.string.app_name),
+                            fontWeight = FontWeight.Bold,
+                        )
                         Text(
                             stringResource(R.string.app_tagline),
                             style = MaterialTheme.typography.bodySmall,
@@ -77,7 +79,7 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 },
                 actions = {
                     Icon(
-                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_shield),
+                        painter = painterResource(R.drawable.ic_shield),
                         contentDescription = stringResource(R.string.shield_icon_description),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 8.dp).size(28.dp),
@@ -92,47 +94,56 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { HeroCard() }
-            item { StatusCard(state) }
-            item { MetricsCard(debug) }
+            if (error) item { ErrorCard() }
             item {
-                ActionsCard(
-                    demoRunning = demoRunning,
+                LinkCard(
                     link = link,
+                    busy = busy,
                     onLinkChange = { link = it },
-                    onRunDemo = viewModel::runDemo,
-                    onSleep = viewModel::sleepNow,
-                    onCheckLink = {
+                    onCheck = {
                         viewModel.checkLink(link)
                         link = ""
                     },
                 )
             }
-            item { PrivacyAndBatteryCard() }
+            item {
+                ApkCard(
+                    busy = busy,
+                    onChooseApk = {
+                        apkPicker.launch(
+                            arrayOf(
+                                "application/vnd.android.package-archive",
+                                "application/octet-stream",
+                            ),
+                        )
+                    },
+                )
+            }
+            item {
+                PermissionsCard(
+                    appScan = appScan,
+                    busy = busy,
+                    onScan = viewModel::refreshAppRisks,
+                    onOpenSettings = viewModel::openAppSettings,
+                )
+            }
             item {
                 Text(
-                    text = stringResource(R.string.timeline_title),
+                    text = stringResource(R.string.results_title),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            if (timeline.isEmpty()) {
-                item { EmptyTimeline() }
+            if (results.isEmpty()) {
+                item { EmptyResultsCard() }
             } else {
-                item {
-                    Text(
-                        text = stringResource(R.string.timeline_count, timeline.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                items(timeline, key = { "${it.id}:${it.eventId}:${it.timestampMs}" }) { entry ->
-                    TimelineItem(entry)
-                }
+                items(results) { result -> ScanResultCard(result) }
             }
+            item { LimitationsCard() }
         }
     }
 }
@@ -140,259 +151,247 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
 @Composable
 private fun HeroCard() {
     Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFF0E4F45), Color(0xFF176B5B), Color(0xFF7A5AF8)),
-                    ),
-                    shape = RoundedCornerShape(28.dp),
-                )
-                .padding(24.dp),
+        Column(
+            modifier = Modifier.padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = Color.White.copy(alpha = 0.16f), shape = CircleShape) {
-                        Icon(
-                            painter = androidx.compose.ui.res.painterResource(R.drawable.ic_shield),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.padding(10.dp).size(28.dp),
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Surface(color = Color.White.copy(alpha = 0.18f), shape = RoundedCornerShape(50)) {
-                        Text(
-                            text = stringResource(R.string.hero_demo_badge),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
+            Surface(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                shape = CircleShape,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_shield),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(10.dp).size(26.dp),
+                )
+            }
+            Text(
+                text = stringResource(R.string.hero_badge),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                text = stringResource(R.string.hero_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                text = stringResource(R.string.hero_description),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                text = stringResource(R.string.hero_disclaimer),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(
+    title: String,
+    description: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LinkCard(
+    link: String,
+    busy: Boolean,
+    onLinkChange: (String) -> Unit,
+    onCheck: () -> Unit,
+) {
+    SectionCard(
+        title = stringResource(R.string.action_link_title),
+        description = stringResource(R.string.action_link_description),
+    ) {
+        OutlinedTextField(
+            value = link,
+            onValueChange = onLinkChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.link_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+        Button(
+            onClick = onCheck,
+            enabled = !busy && link.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                if (busy) stringResource(R.string.action_working)
+                else stringResource(R.string.action_check_link),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApkCard(busy: Boolean, onChooseApk: () -> Unit) {
+    SectionCard(
+        title = stringResource(R.string.action_apk_title),
+        description = stringResource(R.string.action_apk_description),
+    ) {
+        OutlinedButton(
+            onClick = onChooseApk,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                if (busy) stringResource(R.string.action_working)
+                else stringResource(R.string.action_choose_apk),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionsCard(
+    appScan: com.dooz.shield.common.AppPermissionScan?,
+    busy: Boolean,
+    onScan: () -> Unit,
+    onOpenSettings: (String) -> Unit,
+) {
+    SectionCard(
+        title = stringResource(R.string.action_permissions_title),
+        description = stringResource(R.string.action_permissions_description),
+    ) {
+        Button(
+            onClick = onScan,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                if (busy) stringResource(R.string.action_working)
+                else stringResource(R.string.action_scan_permissions),
+            )
+        }
+        val scan = appScan
+        if (scan != null) {
+            if (scan.error != null) {
+                Text(
+                    stringResource(R.string.error_generic),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                Text(
+                    stringResource(
+                        R.string.permissions_scanned,
+                        scan.scannedCount,
+                        scan.risks.size,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (scan.risks.isEmpty()) {
+                    Text(
+                        stringResource(R.string.permissions_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.permissions_visibility_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    scan.risks.take(10).forEach { risk ->
+                        AppRiskItemCard(risk, onOpenSettings)
                     }
                 }
-                Text(
-                    text = stringResource(R.string.hero_eyebrow),
-                    color = Color.White.copy(alpha = 0.78f),
-                    style = MaterialTheme.typography.labelMedium,
-                    letterSpacing = 1.1.sp,
-                )
-                Text(
-                    text = stringResource(R.string.hero_title),
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Text(
-                    text = stringResource(R.string.hero_description),
-                    color = Color.White.copy(alpha = 0.88f),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text = stringResource(R.string.hero_privacy),
-                    color = Color.White.copy(alpha = 0.78f),
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun StatusCard(state: LifecycleState) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+private fun AppRiskItemCard(
+    risk: AppRiskItem,
+    onOpenSettings: (String) -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape) {
-                Icon(
-                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_shield),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(10.dp).size(24.dp),
-                )
-            }
-            Column {
-                Text(statusLabel(state), style = MaterialTheme.typography.titleMedium)
+            Text(
+                risk.label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                stringResource(R.string.permission_review_count, risk.permissions.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            risk.permissions.take(4).forEach { permission ->
                 Text(
-                    stringResource(R.string.app_tagline),
+                    "• ${permissionLabel(permission)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            OutlinedButton(
+                onClick = { onOpenSettings(risk.packageName) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.open_app_settings))
+            }
         }
     }
 }
 
 @Composable
-private fun MetricsCard(debug: ManagerDebugState) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Metric(
-                modifier = Modifier.weight(1f),
-                label = stringResource(R.string.metric_wakes),
-                value = stringResource(R.string.metric_value_count, debug.wakeCount),
-            )
-            Metric(
-                modifier = Modifier.weight(1f),
-                label = stringResource(R.string.metric_active_time),
-                value = stringResource(R.string.metric_value_ms, debug.activeTimeMs),
-            )
-            Metric(
-                modifier = Modifier.weight(1f),
-                label = stringResource(R.string.metric_screen_offs),
-                value = stringResource(R.string.metric_value_count, debug.screenOffCount),
-            )
-        }
-    }
-}
-
-@Composable
-private fun Metric(modifier: Modifier, label: String, value: String) {
-    Column(modifier = modifier) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun ActionsCard(
-    demoRunning: Boolean,
-    link: String,
-    onLinkChange: (String) -> Unit,
-    onRunDemo: () -> Unit,
-    onSleep: () -> Unit,
-    onCheckLink: () -> Unit,
-) {
+private fun ScanResultCard(result: SecurityScanResult) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(stringResource(R.string.actions_title), style = MaterialTheme.typography.titleLarge)
             Text(
-                stringResource(R.string.actions_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(onClick = onRunDemo, enabled = !demoRunning, modifier = Modifier.fillMaxWidth()) {
-                Text(if (demoRunning) stringResource(R.string.demo_running) else stringResource(R.string.action_run_demo))
-            }
-            OutlinedButton(onClick = onSleep, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.action_sleep_now))
-            }
-            OutlinedTextField(
-                value = link,
-                onValueChange = onLinkChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.link_hint)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            Button(onClick = onCheckLink, enabled = link.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.action_check_link))
-            }
-            Text(
-                stringResource(R.string.link_check_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (result.kind == ScanKind.LINK) stringResource(R.string.result_link)
+                else stringResource(R.string.result_apk),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
             )
             Text(
-                stringResource(R.string.demo_disclaimer),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                result.subject,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-@Composable
-private fun PrivacyAndBatteryCard() {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            InfoSection(
-                icon = R.drawable.ic_privacy,
-                title = stringResource(R.string.privacy_title),
-                body = stringResource(R.string.privacy_body),
-            )
-            InfoSection(
-                icon = R.drawable.ic_battery,
-                title = stringResource(R.string.battery_title),
-                body = stringResource(R.string.battery_body),
-            )
-            InfoSection(
-                icon = R.drawable.ic_shield,
-                title = stringResource(R.string.limitations_title),
-                body = stringResource(R.string.limitations_body),
-            )
-        }
-    }
-}
-
-@Composable
-private fun InfoSection(icon: Int, title: String, body: String) {
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(
-            painter = androidx.compose.ui.res.painterResource(icon),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun EmptyTimeline() {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Text(
-            stringResource(R.string.timeline_empty),
-            modifier = Modifier.padding(20.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun TimelineItem(entry: TimelineEntry) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${agentLabel(entry.agentId)} • ${eventLabel(entry.eventType)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    verdictLabel(entry.verdict),
-                    color = verdictColor(entry.verdict),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
             Text(
-                "${actionLabel(entry.action)} • ${stringResource(R.string.metric_value_ms, entry.durationMs)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                verdictLabel(result.report.verdict),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = verdictColor(result.report.verdict),
             )
-            entry.evidence.forEach { code ->
+            result.report.evidence.take(3).forEach { code ->
                 Text(
                     "• ${evidenceLabel(code)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -404,45 +403,59 @@ private fun TimelineItem(entry: TimelineEntry) {
 }
 
 @Composable
-private fun statusLabel(state: LifecycleState): String = when (state) {
-    LifecycleState.SLEEPING -> stringResource(R.string.status_sleeping)
-    LifecycleState.WAKING -> stringResource(R.string.status_waking)
-    LifecycleState.ACTIVE -> stringResource(R.string.status_active)
-    LifecycleState.REPORTING -> stringResource(R.string.status_reporting)
+private fun EmptyResultsCard() {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Text(
+            stringResource(R.string.results_empty),
+            modifier = Modifier.padding(18.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
-private fun agentLabel(id: AgentId): String = when (id) {
-    AgentId.MANAGER -> stringResource(R.string.agent_manager)
-    AgentId.PURIFIER -> stringResource(R.string.agent_purifier)
-    AgentId.SAQR -> stringResource(R.string.agent_saqr)
-    AgentId.DER3 -> stringResource(R.string.agent_der)
-    AgentId.KASHEF -> stringResource(R.string.agent_kashef)
-    AgentId.BAHETH -> stringResource(R.string.agent_baheth)
+private fun LimitationsCard() {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                stringResource(R.string.limitations_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                stringResource(R.string.limitations_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
-private fun eventLabel(type: EventType): String = when (type) {
-    EventType.BASELINE -> stringResource(R.string.event_baseline)
-    EventType.PACKAGE_CHANGED -> stringResource(R.string.event_package_changed)
-    EventType.FILE_SCAN -> stringResource(R.string.event_file_scan)
-    EventType.DOWNLOAD_STARTED -> stringResource(R.string.event_download_started)
-    EventType.LINK_CLICKED -> stringResource(R.string.event_link_clicked)
-    EventType.PERMISSION_ACCESSED -> stringResource(R.string.event_permission_accessed)
-    EventType.DELTA_REFRESH -> stringResource(R.string.event_delta_refresh)
-    EventType.PURIFIER_ESCALATION -> stringResource(R.string.event_purifier_escalation)
-    EventType.SCREEN_OFF -> stringResource(R.string.event_screen_off)
+private fun ErrorCard() {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Text(
+            stringResource(R.string.error_generic),
+            modifier = Modifier.padding(16.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 }
 
 @Composable
 private fun verdictLabel(verdict: Verdict): String = when (verdict) {
     Verdict.SAFE -> stringResource(R.string.verdict_safe)
+    Verdict.CLEAN -> stringResource(R.string.verdict_clean)
     Verdict.SUSPICIOUS -> stringResource(R.string.verdict_suspicious)
     Verdict.MALICIOUS -> stringResource(R.string.verdict_malicious)
-    Verdict.CLEAN -> stringResource(R.string.verdict_clean)
-    Verdict.REMEDIATED -> stringResource(R.string.verdict_remediated)
     Verdict.DEFERRED -> stringResource(R.string.verdict_deferred)
     Verdict.ERROR -> stringResource(R.string.verdict_error)
+    Verdict.REMEDIATED -> stringResource(R.string.verdict_remediated)
 }
 
 @Composable
@@ -454,44 +467,29 @@ private fun verdictColor(verdict: Verdict): Color = when (verdict) {
 }
 
 @Composable
-private fun actionLabel(action: String): String = when (action) {
-    "NONE" -> stringResource(R.string.action_none)
-    "SLEEP" -> stringResource(R.string.action_sleep)
-    "GUIDE" -> stringResource(R.string.action_guide)
-    "WARN" -> stringResource(R.string.action_warn)
-    "REVIEW" -> stringResource(R.string.action_review)
-    "VERIFY_BASELINE" -> stringResource(R.string.action_verify_baseline)
-    "INSPECT_ARTIFACT" -> stringResource(R.string.action_inspect_artifact)
-    "UPDATE_REQUIRED" -> stringResource(R.string.action_update_required)
-    "REVIEW_UPDATE" -> stringResource(R.string.action_review_update)
-    "RULES_APPLIED" -> stringResource(R.string.action_rules_applied)
-    "REVIEW_ERROR" -> stringResource(R.string.action_review_error)
-    "REVIEW_ROUTING" -> stringResource(R.string.action_review_routing)
-    else -> stringResource(R.string.action_review)
+private fun permissionLabel(permission: String): String = when (permission) {
+    "CAMERA" -> stringResource(R.string.permission_camera)
+    "RECORD_AUDIO" -> stringResource(R.string.permission_microphone)
+    "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION" -> stringResource(R.string.permission_location)
+    "READ_CONTACTS", "WRITE_CONTACTS" -> stringResource(R.string.permission_contacts)
+    "READ_SMS", "SEND_SMS" -> stringResource(R.string.permission_sms)
+    "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE" -> stringResource(R.string.permission_storage)
+    "SYSTEM_ALERT_WINDOW" -> stringResource(R.string.permission_overlay)
+    "REQUEST_INSTALL_PACKAGES" -> stringResource(R.string.permission_install_apps)
+    "BIND_ACCESSIBILITY_SERVICE", "ACCESSIBILITY" -> stringResource(R.string.permission_accessibility)
+    else -> stringResource(R.string.permission_sensitive)
 }
 
 @Composable
 private fun evidenceLabel(code: String): String = when (code) {
-    "BASELINE_INPUT_REQUIRED" -> stringResource(R.string.evidence_baseline_input_required)
-    "SIGNATURE_MATCH_LOCAL" -> stringResource(R.string.evidence_signature_match_local)
-    "BASELINE_ESTABLISHED_LOCAL" -> stringResource(R.string.evidence_baseline_established_local)
-    "SIGNATURE_MISMATCH" -> stringResource(R.string.evidence_signature_mismatch)
-    "ARTIFACT_INPUT_REQUIRED" -> stringResource(R.string.evidence_artifact_input_required)
-    "KNOWN_BAD_HASH_MATCH" -> stringResource(R.string.evidence_known_bad_hash_match)
-    "INVALID_ENTROPY_MEASUREMENT" -> stringResource(R.string.evidence_invalid_entropy_measurement)
-    "LOCAL_HASH_CHECK_ONLY" -> stringResource(R.string.evidence_local_hash_check_only)
+    "URL_SYNTAX_ONLY" -> stringResource(R.string.evidence_url_syntax_only)
+    "LINK_REPUTATION_NOT_CHECKED" -> stringResource(R.string.evidence_link_reputation_not_checked)
     "INVALID_LINK_SYNTAX" -> stringResource(R.string.evidence_invalid_link_syntax)
     "LOCAL_DOMAIN_DENYLIST_MATCH" -> stringResource(R.string.evidence_local_domain_denylist_match)
-    "URL_SYNTAX_ONLY" -> stringResource(R.string.evidence_url_syntax_only)
-    "PERMISSION_CONTEXT_REQUIRED" -> stringResource(R.string.evidence_permission_context_required)
-    "PERMISSION_PURPOSE_MISMATCH" -> stringResource(R.string.evidence_permission_purpose_mismatch)
-    "PERMISSION_PURPOSE_LOCAL_CHECK" -> stringResource(R.string.evidence_permission_purpose_local_check)
-    "SIGNED_RULE_PACK_REQUIRED" -> stringResource(R.string.evidence_signed_rule_pack_required)
-    "INVALID_RULE_PACK_ENCODING" -> stringResource(R.string.evidence_invalid_rule_pack_encoding)
-    "RULE_PACK_VERIFICATION_FAILED" -> stringResource(R.string.evidence_rule_pack_verification_failed)
-    "RULE_PACK_VERSION_MISMATCH" -> stringResource(R.string.evidence_rule_pack_version_mismatch)
-    "RULE_PACK_ALREADY_CURRENT" -> stringResource(R.string.evidence_rule_pack_already_current)
-    "SIGNED_RULE_PACK_VERIFIED" -> stringResource(R.string.evidence_signed_rule_pack_verified)
-    "EXPECTED_EXACTLY_ONE_OWNER" -> stringResource(R.string.evidence_expected_exactly_one_owner)
-    else -> stringResource(R.string.evidence_unknown)
+    "APK_STRUCTURE_CHECK_ONLY" -> stringResource(R.string.evidence_apk_structure_only)
+    "INVALID_APK_STRUCTURE" -> stringResource(R.string.evidence_invalid_apk_structure)
+    "APK_FILE_TOO_LARGE" -> stringResource(R.string.evidence_apk_too_large)
+    "APK_READ_ERROR", "APK_INPUT_ERROR" -> stringResource(R.string.evidence_apk_read_error)
+    "KNOWN_BAD_HASH_MATCH" -> stringResource(R.string.evidence_known_bad_hash)
+    else -> stringResource(R.string.evidence_generic)
 }
