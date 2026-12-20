@@ -10,9 +10,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dooz.shield.data.BaselineStore
+import com.dooz.shield.security.ApkInspector
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +72,26 @@ class DeviceSmokeTest {
         } finally {
             store.setExpectedSignature(previous)
         }
+    }
+
+    @Test
+    fun selectedApkCanBeInspectedOnDevice() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val installedApk = context.packageManager.getPackageInfo(
+            context.packageName,
+            0,
+        ).applicationInfo?.sourceDir
+        requireNotNull(installedApk) { "Installed APK path is unavailable" }
+        val selectedApk = android.net.Uri.fromFile(java.io.File(installedApk))
+        val result = runBlocking {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ApkInspector.inspect(context.contentResolver, selectedApk)
+            }
+        }
+
+        assertNotNull(result.sha256)
+        assertTrue(result.sizeBytes > 0)
+        assertTrue(result.manifestBytes > 0)
     }
 
     private fun verifyLocale(

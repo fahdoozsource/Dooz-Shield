@@ -68,12 +68,7 @@ jobs:
         shell: bash
         run: |
           if [[ -f build.log ]]; then
-            sed -r 's/\x1B\[[0-9;]*[mK]//g' build.log > build.clean.log
-            grep -Ei '(^e: |error|exception|failed|failure|could not|caused by|what went wrong|execution failed)' build.clean.log | tail -n 60 | while IFS= read -r line; do
-              if [[ -n "$line" ]]; then
-                echo "::error::${line}"
-              fi
-            done
+            tail -n 200 build.log
           else
             echo "::error::Android build log is missing"
           fi
