@@ -72,27 +72,48 @@ jobs:
           avdmanager create avd --force --name dooz-device-test --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
       - name: Boot emulator and run device tests
         shell: bash
-        timeout-minutes: 20
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           "$ANDROID_HOME/emulator/emulator" -avd dooz-device-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -partition-size 4096 > emulator.log 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          adb wait-for-device
-          boot_completed=0
-          for attempt in $(seq 1 120); do
-            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
-              boot_completed=1
+          device_ready=0
+          for attempt in $(seq 1 90); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo 'Emulator exited before adb detected a device'
+              tail -n 200 emulator.log
+              exit 1
+            fi
+            devices="$(timeout 5 adb devices 2>&1 || true)"
+            if grep -Eq 'emulator-[0-9]+[[:space:]]+device' <<<"$devices"; then
+              device_ready=1
               break
             fi
+            sleep 2
+          done
+          if [[ "$device_ready" != "1" ]]; then
+            echo 'Emulator did not become visible to adb'
+            tail -n 200 emulator.log
+            exit 1
+          fi
+          boot_completed=0
+          for attempt in $(seq 1 120); do
             if ! kill -0 "$emulator_pid" 2>/dev/null; then
-              cat emulator.log
+              echo 'Emulator exited during boot'
+              tail -n 200 emulator.log
               exit 1
+            fi
+            boot_state="$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$boot_state" == "1" ]]; then
+              boot_completed=1
+              break
             fi
             sleep 2
           done
           if [[ "$boot_completed" != "1" ]]; then
-            cat emulator.log
+            echo 'Emulator did not finish booting'
+            tail -n 200 emulator.log
             exit 1
           fi
           adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -130,8 +151,8 @@ jobs:
             tail -n 200 build.log
           fi
           if [[ -f emulator.log ]]; then
-            echo '--- Emulator log (last 100 lines) ---'
-            tail -n 100 emulator.log
+            echo '--- Emulator log diagnostics ---'
+            tail -c 24000 emulator.log | base64 -w0 | fold -w 3000 | awk '{printf "::error::DOOZEMULATOR:%d:%s\n", NR - 1, $0}'
           fi
       - name: Upload device test results
         if: always()
