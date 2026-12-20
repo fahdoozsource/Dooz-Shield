@@ -146,6 +146,32 @@ class DeviceSmokeTest {
         assertTrue(result.details.any { it.value.length == 64 })
     }
 
+    @Test
+    fun installedAppReviewIncludesVisiblePackage() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scan = AndroidSecurityScanner(context).scanInstalledApps()
+
+        assertEquals(null, scan.error)
+        assertTrue(scan.scannedCount > 0)
+        assertTrue(scan.apps.any { it.packageName == context.packageName })
+    }
+
+    @Test
+    fun invalidLinkDoesNotAttemptNetworkWhenConsentIsRequested() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = SecurityReviewRepository(
+            context = context,
+            derAgent = DerAgent(),
+            saqrAgent = SaqrAgent(),
+            apkInspector = ApkInspector(),
+            androidScanner = AndroidSecurityScanner(context),
+        )
+
+        val result = runBlocking { repository.checkLink("not a url", inspectNetwork = true) }
+
+        assertTrue(result.report.evidence.contains("LINK_NETWORK_NOT_ATTEMPTED"))
+    }
+
     private fun verifyLocale(
         localeManager: LocaleManager,
         locales: LocaleList,
