@@ -4,7 +4,15 @@ Date: 2026-12-20
 Branch: `arena/e9e0e656-dooz-shield`  
 Pull request: [#6](https://github.com/fahdoozsource/Dooz-Shield/pull/6) — see the PR for the current head and checks.
 
-## Current phase: hybrid local and isolated external review
+## Current phase: website server brain integration
+
+The current branch adds a bilingual `/shield` page linked from the reference website, bounded `/api/shield/*` routes, sanitized report metadata, conservative URL/file review, optional public-feed research, and an Android **Website server brain** client. Server and local/external evidence remain separate. APK server scanning and local inspection now use the same bounded byte snapshot rather than reopening the selected URI.
+
+The reference server also blocks direct static access to `tmp/` and the persisted shield data directory. Local validation for this integration passes `npm run check`, `npm test` (31/31), `npm run check:android` (328 strings × 3 locales), `npm run i18n:validate` (225 keys × 3 locales), Python companion tests (4/4), and `git diff --check`.
+
+The main `dooz-fix-phone` website is a separate repository and has not been modified or deployed by this branch. Deployment needs a persistent production store, credentials, and the mounting/cron configuration in `docs/server-brain-integration.md`. Live network probes and real research runs have not been performed. The latest Android CI result for this integration must be checked on the current commit; the older results below are historical.
+
+## Historical phase: hybrid local and isolated external review
 
 The native app has separate Home, Scan, and Apps sections. Link/APK tools and installed-app review do not crowd the main screen.
 
@@ -19,9 +27,9 @@ On-device behavioral APK execution remains separate from the phone app. `tools/i
 
 This is still a development build, not a complete antivirus or anti-hacking product. It does not automatically block viruses, intercept downloads, revoke permissions, delete other apps' files, or guarantee prevention of data theft.
 
-## Verified native validation
+## Verified native validation (prior hybrid baseline)
 
-- PR #6 CI is the source of truth for the current head. The hybrid implementation at `6c183f1` passed CI run [50693177275](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693177275), including `verify` and `android`; its separate emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) also passed.
+- The historical hybrid implementation at `6c183f1` passed CI run [50693177275](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693177275), including `verify` and `android`; its separate emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) also passed. These runs do not validate the later server-brain commits.
 - The Android job passed 34 JVM tests, including provider parsing, consent, and loopback-only link/APK HTTP-flow tests, and assembled and inspected the debug and instrumentation APKs. Build annotations are nondeterministic; use the current run's annotations for artifact size and SHA-256.
 - Emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) passed 8 API 35 instrumentation tests, including visible-app review and network-consent behavior.
 - Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (308 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (224 keys across three locales and 31 UI hooks).
@@ -39,6 +47,8 @@ This is still a development build, not a complete antivirus or anti-hacking prod
 
 ## Pending / not yet verified
 
+- CI for the latest server-brain commit, including the new Kotlin client tests and snapshot-scanning changes.
+- Deployment to the main `dooz-fix-phone` website with a persistent store and scheduled researcher configuration.
 - A live, consent-based VirusTotal test with a user-supplied key and a benign test link/APK, checking the actual returned engine and behavior fields.
 - Physical-device installation and visual testing of navigation, Arabic RTL, English LTR, document picking, external consent/key handling, and opening app settings.
 - Real-device permission revocation, offline behavior, battery/thermal behavior, signature rejection, and screen-off behavior.

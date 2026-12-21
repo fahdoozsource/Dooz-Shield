@@ -7,6 +7,8 @@ import { analyzeFile, analyzeUrl, assertPublicProbeUrl, probeUrl } from '../../s
 import { runResearch } from '../../server/shield/researcher.js';
 import { decodeBase64, MAX_FILE_BYTES } from '../../server/shield/contract.js';
 import { sha256Hex } from '../../core/storage/hash.js';
+import { isPrivateStaticFile } from '../../platform/shared/static-paths.js';
+import path from 'node:path';
 
 function request(path, { method = 'GET', body, headers = {} } = {}) {
   return new Request(`https://shield.test${path}`, {
@@ -166,11 +168,23 @@ test('researcher normalizes public feeds without visiting listed URLs', async ()
   assert.equal(rules.some((rule) => rule.value === 'phish.example' && rule.reviewRequired), true);
 });
 
+test('static file policy keeps temporary shield metadata private', () => {
+  const root = path.resolve('/repo');
+  const data = path.join(root, 'tmp', 'shield');
+  assert.equal(isPrivateStaticFile(root, path.join(data, 'shield-store.json'), data), true);
+  assert.equal(isPrivateStaticFile(root, path.join(root, 'tmp', 'other.txt'), data), true);
+  assert.equal(isPrivateStaticFile(root, path.join(root, 'platform', 'shared', 'ui', 'index.html'), data), false);
+  assert.equal(isPrivateStaticFile(root, path.join(root, 'tmp-public', 'index.html'), data), false);
+});
+
 test('shield page and main-page gateway are present', async () => {
   const page = await readFile(new URL('../../platform/shared/ui/shield/index.html', import.meta.url), 'utf8');
   const script = await readFile(new URL('../../platform/shared/ui/shield/shield.js', import.meta.url), 'utf8');
   const home = await readFile(new URL('../../platform/shared/ui/index.html', import.meta.url), 'utf8');
   assert.match(script, /api\/shield\/scan-url/);
+  assert.match(script, /X-App-Key/);
+  assert.match(script, /#app-key.*addEventListener\('input'/);
+  assert.match(page, /id="app-key"/);
   assert.match(page, /data-i18n="title"/);
   assert.match(home, /href="\/shield"/);
 });

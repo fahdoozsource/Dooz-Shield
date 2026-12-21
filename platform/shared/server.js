@@ -6,8 +6,10 @@ import { ShieldService } from '../../server/shield/routes.js';
 import { FileShieldStore } from '../../server/shield/node-store.js';
 import { MemoryShieldStore } from '../../server/shield/store.js';
 import { MAX_JSON_BYTES } from '../../server/shield/contract.js';
+import { isPrivateStaticFile } from './static-paths.js';
 
 const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const shieldDataDirectory = path.resolve(process.env.DOOZ_SHIELD_DATA_DIR || path.join(root, 'tmp', 'shield'));
 const port = Number(process.env.PORT || 3000);
 const host = '0.0.0.0';
 const mimeTypes = {
@@ -20,7 +22,7 @@ const mimeTypes = {
 
 let shieldStore;
 try {
-  const fileStore = new FileShieldStore(process.env.DOOZ_SHIELD_DATA_DIR || path.join(root, 'tmp', 'shield'));
+  const fileStore = new FileShieldStore(shieldDataDirectory);
   await fileStore.init();
   shieldStore = fileStore;
 } catch (error) {
@@ -108,6 +110,10 @@ const server = createServer(async (request, response) => {
     let filePath = path.resolve(root, `.${pathname}`);
     if (!filePath.startsWith(`${root}${path.sep}`)) {
       response.writeHead(403).end('Forbidden');
+      return;
+    }
+    if (isPrivateStaticFile(root, filePath, shieldDataDirectory)) {
+      response.writeHead(404).end('Not found');
       return;
     }
     const info = await stat(filePath);
