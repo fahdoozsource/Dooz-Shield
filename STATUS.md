@@ -2,7 +2,7 @@
 
 Date: 2026-12-20  
 Branch: `arena/e9e0e656-dooz-shield`  
-Pull request: [#6](https://github.com/fahdoozsource/Dooz-Shield/pull/6) — see the PR for the current head and checks.
+Pull request: [#7](https://github.com/fahdoozsource/Dooz-Shield/pull/7) — see the PR for the current head and checks.
 
 ## Current phase: website server brain integration
 
@@ -10,7 +10,7 @@ The current branch adds a bilingual `/shield` page linked from the reference web
 
 The reference server also blocks direct static access to `tmp/` and the persisted shield data directory. Local validation for this integration passes `npm run check`, `npm test` (32/32), `npm run check:android` (328 strings × 3 locales), `npm run i18n:validate` (225 keys × 3 locales), Python companion tests (4/4), and `git diff --check`.
 
-The main `dooz-fix-phone` website is a separate repository and has not been modified or deployed by this branch. Deployment needs a persistent production store, credentials, and the mounting/cron configuration in `docs/server-brain-integration.md`. Live network probes and real research runs have not been performed. The latest Android CI result for this integration must be checked on the current commit; the older results below are historical.
+The main `dooz-fix-phone` website is a separate repository and has not been modified or deployed by this branch. Deployment needs a persistent production store, credentials, and the mounting/cron configuration in `docs/server-brain-integration.md`. Live network probes and real research runs have not been performed. CI status for the current integration is tracked on PR #7; the older results below are historical.
 
 ## Historical phase: hybrid local and isolated external review
 
@@ -47,7 +47,6 @@ This is still a development build, not a complete antivirus or anti-hacking prod
 
 ## Pending / not yet verified
 
-- CI for the latest server-brain commit, including the new Kotlin client tests and snapshot-scanning changes.
 - Deployment to the main `dooz-fix-phone` website with a persistent store and scheduled researcher configuration.
 - A live, consent-based VirusTotal test with a user-supplied key and a benign test link/APK, checking the actual returned engine and behavior fields.
 - Physical-device installation and visual testing of navigation, Arabic RTL, English LTR, document picking, external consent/key handling, and opening app settings.
