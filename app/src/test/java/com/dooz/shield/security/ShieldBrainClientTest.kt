@@ -40,7 +40,7 @@ class ShieldBrainClientTest {
         assertEquals(1, result.findings.size)
         assertEquals("UNENCRYPTED_HTTP", result.findings.single().key)
         assertEquals("server-local-heuristic", result.meta?.optString("scope"))
-        assertEquals(Long.valueOf(42L), result.size)
+        assertEquals(42L, result.size ?: -1L)
         assertEquals(Verdict.SUSPICIOUS, result.toAppVerdict())
         assertEquals(Severity.HIGH, result.toAppSeverity())
         assertEquals(Verdict.DEFERRED, result.copy(verdict = "DEFERRED").toAppVerdict())

@@ -177,7 +177,9 @@ class SecurityReviewRepository @Inject constructor(
             errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
             "APK_READ_ERROR",
         )
-        val local = scanApk(uri).copy(subject = fileName)
+        // Inspect and upload the same bounded byte snapshot; do not reopen the
+        // document provider and risk scanning different bytes.
+        val local = scanApkSnapshot(fileName, bytes)
         return@withContext try {
             val brain = shieldBrainClient.scanFile(
                 baseUrl = baseUrl,
@@ -273,18 +275,32 @@ class SecurityReviewRepository @Inject constructor(
 
     suspend fun scanApk(uri: Uri): SecurityScanResult = withContext(Dispatchers.IO) {
         val fileName = displayName(uri)
-        val input = context.contentResolver.openInputStream(uri)
-        if (input == null) {
-            return@withContext errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR)
+        val read = readApkBytes(uri)
+        if (read.error != null) {
+            val verdict = if (read.error == "APK_FILE_TOO_LARGE") Verdict.DEFERRED else Verdict.ERROR
+            return@withContext errorResult(fileName, read.error, verdict)
         }
-        val inspection = input.use { apkInspector.inspect(it, fileName) }
+        val bytes = read.bytes ?: return@withContext errorResult(
+            fileName,
+            "APK_READ_ERROR",
+            Verdict.ERROR,
+        )
+        scanApkSnapshot(fileName, bytes)
+    }
+
+    /** Inspect exactly the bytes that were read from the selected document. */
+    private suspend fun scanApkSnapshot(
+        fileName: String,
+        bytes: ByteArray,
+    ): SecurityScanResult {
+        val inspection = apkInspector.inspect(bytes, fileName)
         if (inspection.error != null) {
             val verdict = if (inspection.error == "APK_FILE_TOO_LARGE") {
                 Verdict.DEFERRED
             } else {
                 Verdict.ERROR
             }
-            return@withContext errorResult(fileName, inspection.error, verdict)
+            return errorResult(fileName, inspection.error, verdict)
         }
 
         val baseReport = saqrAgent.process(
@@ -321,7 +337,7 @@ class SecurityReviewRepository @Inject constructor(
                     if (hasStaticIndicators) "APK_STATIC_INDICATORS_REVIEW" else ""
                 ).filter { it.isNotBlank() }.distinct(),
         )
-        val metadata = if (inspection.structureValid) readPackageMetadata(uri) else null
+        val metadata = if (inspection.structureValid) readPackageMetadata(bytes) else null
         val reviews = metadata?.requestedPermissions?.map {
             PermissionReviewPolicy.review(it, AppCategory.UNDEFINED)
         }.orEmpty()
@@ -702,19 +718,14 @@ class SecurityReviewRepository @Inject constructor(
     }
 
     @Suppress("DEPRECATION")
-    private fun readPackageMetadata(uri: Uri): ApkPackageMetadata? {
+    private fun readPackageMetadata(bytes: ByteArray): ApkPackageMetadata? {
         val temporary = try {
             File.createTempFile("dooz-inspect-", ".apk", context.cacheDir)
         } catch (_: Exception) {
             return null
         }
         try {
-            val input = context.contentResolver.openInputStream(uri) ?: return null
-            input.use { source ->
-                temporary.outputStream().use { target ->
-                    if (!copyLimited(source, target, ApkInspector.DEFAULT_MAX_BYTES)) return null
-                }
-            }
+            temporary.outputStream().use { it.write(bytes) }
             val signatureFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 PackageManager.GET_SIGNING_CERTIFICATES
             } else {

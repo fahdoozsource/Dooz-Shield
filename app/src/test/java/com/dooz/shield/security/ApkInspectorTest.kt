@@ -23,7 +23,7 @@ class ApkInspectorTest {
             }
         }.toByteArray()
 
-        val result = ApkInspector().inspect(ByteArrayInputStream(bytes), "demo.apk")
+        val result = ApkInspector().inspect(bytes, "demo.apk")
 
         assertTrue(result.structureValid)
         assertTrue(result.hasManifest)
