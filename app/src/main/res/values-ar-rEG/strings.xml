@@ -308,4 +308,24 @@
     <string name="evidence_external_behavior_available">المزود الخارجي رجّع ملخص سلوك أو ملاحظات.</string>
     <string name="evidence_external_behavior_unavailable">المزود الخارجي ماجابش ملخص سلوك؛ مافضلناش على أمان ديناميكي.</string>
     <string name="evidence_external_scan_incomplete">التحليل الخارجي ما كملش؛ حقائق التحليل المحلي الثابت لسه ظاهرة لوحدها.</string>
+    <string name="scan_source_server_brain">عقل السيرفر على الموقع</string>
+    <string name="server_brain_title">عقل السيرفر على الموقع</string>
+    <string name="server_brain_description">ابعت رابط أو ملف للموقع السيرفر اللي إنت محدد. النتائج هتبقى منفصلة عن الفحص المحلي وVirusTotal.</string>
+    <string name="server_brain_base_url">رابط السيرفر الأساسي (HTTPS)</string>
+    <string name="server_brain_app_key">مفتاح التطبيق (اختياري؛ في الذاكرة بس)</string>
+    <string name="server_brain_consent">أنا موافق ابعت الرابط أو الملف للسيرفر اللي اخترته.</string>
+    <string name="server_brain_probe_consent">اسمح بفحص رابط حي محدود (HTTPS بس؛ والسيرفر لازم يفعله).</string>
+    <string name="server_brain_note">السيرفر ما يشغلش الملفات. تحليلات DEX والصلاحيات تظهر بس لو رجعت فعلاً.</string>
+    <string name="server_brain_scan_link">افحص الرابط على السيرفر</string>
+    <string name="server_brain_scan_apk">اختر APK للفحص على السيرفر</string>
+    <string name="server_brain_result_heading">أدلة عقل السيرفر</string>
+    <string name="server_brain_report_format">التقرير: %1$s</string>
+    <string name="server_brain_scope_format">النطاق: %1$s</string>
+    <string name="server_brain_sha_format">SHA-256: %1$s</string>
+    <string name="server_brain_size_format">الحجم: %1$d بايت</string>
+    <string name="server_brain_network_format">ملاحظة شبكية: %1$s</string>
+    <string name="server_brain_error_format">خطأ السيرفر: %1$s</string>
+    <string name="server_brain_hide_findings">اخفي نتائج السيرفر</string>
+    <string name="server_brain_show_findings">اعرض نتائج السيرفر (%1$d)</string>
+    <string name="server_brain_recommendations">التوصيات</string>
 </resources>

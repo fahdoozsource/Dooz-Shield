@@ -17,6 +17,7 @@ import com.dooz.shield.common.ScanDetail
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.ScanSource
+import com.dooz.shield.common.ServerBrainAnalysis
 import com.dooz.shield.common.ShieldEvent
 import com.dooz.shield.common.Verdict
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,6 +43,7 @@ class SecurityReviewRepository @Inject constructor(
     private val androidScanner: AndroidSecurityScanner,
     private val linkNetworkInspector: LinkNetworkInspector = LinkNetworkInspector(),
     private val externalSandboxClient: ExternalSandboxClient = VirusTotalSandboxClient(),
+    private val shieldBrainClient: ShieldBrainClient = DoozShieldBrainClient(),
 ) {
     suspend fun checkLink(
         value: String,
@@ -123,6 +125,73 @@ class SecurityReviewRepository @Inject constructor(
             externalErrorResult(local, error.code)
         } catch (_: Exception) {
             externalErrorResult(local, "EXTERNAL_NETWORK_ERROR")
+        }
+    }
+
+    suspend fun checkLinkServer(
+        value: String,
+        baseUrl: String,
+        appKey: String?,
+        probe: Boolean,
+        consent: Boolean,
+    ): SecurityScanResult {
+        val local = checkLink(value)
+        return try {
+            val brain = shieldBrainClient.scanLink(
+                baseUrl = baseUrl,
+                url = value.trim(),
+                appKey = appKey,
+                probe = probe,
+                consent = consent,
+            )
+            serverResult(local, brain)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: ShieldBrainException) {
+            serverErrorResult(local, error.code)
+        } catch (_: Exception) {
+            serverErrorResult(local, "BRAIN_NETWORK_ERROR")
+        }
+    }
+
+    suspend fun scanApkServer(
+        uri: Uri,
+        baseUrl: String,
+        appKey: String?,
+    ): SecurityScanResult = withContext(Dispatchers.IO) {
+        val fileName = displayName(uri)
+        val read = readApkBytes(uri, DoozShieldBrainClient.MAX_FILE_BYTES.toLong())
+        val readError = read.error
+        if (readError != null) {
+            val localError = errorResult(
+                fileName,
+                readError,
+                if (readError == "APK_FILE_TOO_LARGE") Verdict.DEFERRED else Verdict.ERROR,
+            )
+            return@withContext serverErrorResult(
+                localError,
+                if (readError == "APK_FILE_TOO_LARGE") "BRAIN_FILE_SIZE_INVALID" else "APK_READ_ERROR",
+            )
+        }
+        val bytes = read.bytes ?: return@withContext serverErrorResult(
+            errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
+            "APK_READ_ERROR",
+        )
+        val local = scanApk(uri).copy(subject = fileName)
+        return@withContext try {
+            val brain = shieldBrainClient.scanFile(
+                baseUrl = baseUrl,
+                bytes = bytes,
+                fileName = fileName,
+                appKey = appKey,
+            )
+            serverResult(local, brain)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: ShieldBrainException) {
+            serverErrorResult(local, error.code)
+        } catch (_: Exception) {
+            serverErrorResult(local, "BRAIN_NETWORK_ERROR")
         }
     }
 
@@ -270,6 +339,66 @@ class SecurityReviewRepository @Inject constructor(
 
     fun openAppSettings(packageName: String) = androidScanner.openAppSettings(packageName)
 
+    private fun serverResult(
+        local: SecurityScanResult,
+        brain: ShieldBrainResult,
+    ): SecurityScanResult {
+        val verdict = brain.toAppVerdict()
+        val analysis = ServerBrainAnalysis(
+            reportId = brain.reportId,
+            findings = brain.findings.map {
+                ScanDetail(it.key, "${it.verdict}: ${it.detail} (${it.source})")
+            },
+            recommendations = brain.recommendations.flatMap {
+                listOf(ScanDetail("ar", it.ar), ScanDetail("en", it.en))
+            },
+            network = brain.meta?.optJSONObject("network")?.let {
+                ScanDetail("network", it.toString())
+            },
+            sha256 = brain.sha256,
+            size = brain.size,
+            scope = brain.meta?.optString("scope")?.takeIf { value -> value.isNotBlank() },
+        )
+        return local.copy(
+            report = local.report.copy(
+                verdict = verdict,
+                severity = brain.toAppSeverity(),
+                action = if (verdict == Verdict.MALICIOUS) "WARN" else "REVIEW",
+                confidence = 0.5f,
+                evidence = (
+                    local.report.evidence + "SERVER_BRAIN_RESULT" + brain.findings.map { it.key }
+                    ).distinct(),
+            ),
+            source = ScanSource.SERVER_BRAIN,
+            externalAnalysis = null,
+            serverAnalysis = analysis,
+        )
+    }
+
+    private fun serverErrorResult(
+        local: SecurityScanResult,
+        code: String,
+    ): SecurityScanResult {
+        val preserved = when (local.report.verdict) {
+            Verdict.MALICIOUS, Verdict.SUSPICIOUS, Verdict.ERROR -> local.report.verdict
+            else -> Verdict.DEFERRED
+        }
+        return local.copy(
+            report = local.report.copy(
+                verdict = preserved,
+                action = "REVIEW",
+                evidence = (local.report.evidence + code + "SERVER_BRAIN_INCOMPLETE").distinct(),
+            ),
+            source = ScanSource.SERVER_BRAIN,
+            externalAnalysis = null,
+            serverAnalysis = ServerBrainAnalysis(
+                reportId = "",
+                status = "error",
+                error = code,
+            ),
+        )
+    }
+
     private fun externalConsentResult(
         local: SecurityScanResult,
         code: String,
@@ -360,7 +489,10 @@ class SecurityReviewRepository @Inject constructor(
         )
     }
 
-    private fun readApkBytes(uri: Uri): ApkBytesRead {
+    private fun readApkBytes(
+        uri: Uri,
+        maxBytes: Long = ApkInspector.DEFAULT_MAX_BYTES,
+    ): ApkBytesRead {
         val input = try {
             context.contentResolver.openInputStream(uri)
         } catch (_: Exception) {
@@ -369,7 +501,7 @@ class SecurityReviewRepository @Inject constructor(
         return input.use { source ->
             val output = ByteArrayOutputStream()
             try {
-                if (!copyLimited(source, output, ApkInspector.DEFAULT_MAX_BYTES)) {
+                if (!copyLimited(source, output, maxBytes)) {
                     ApkBytesRead(error = "APK_FILE_TOO_LARGE")
                 } else {
                     ApkBytesRead(bytes = output.toByteArray())

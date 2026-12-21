@@ -70,6 +70,33 @@ class ShieldViewModel @Inject constructor(
         }
     }
 
+    fun checkLinkServer(
+        value: String,
+        baseUrl: String,
+        appKey: String?,
+        probe: Boolean,
+        consent: Boolean,
+    ) {
+        val url = value.trim()
+        if (url.isBlank() || baseUrl.isBlank()) return
+        runScan {
+            val result = repository.checkLinkServer(url, baseUrl, appKey, probe, consent)
+            _results.update { current -> (listOf(result) + current).take(50) }
+        }
+    }
+
+    fun scanApkServer(
+        uri: Uri,
+        baseUrl: String,
+        appKey: String?,
+    ) {
+        if (baseUrl.isBlank()) return
+        runScan {
+            val result = repository.scanApkServer(uri, baseUrl, appKey)
+            _results.update { current -> (listOf(result) + current).take(50) }
+        }
+    }
+
     fun refreshAppRisks() {
         runScan {
             _appScan.value = repository.scanInstalledApps()

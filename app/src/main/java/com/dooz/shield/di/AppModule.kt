@@ -17,7 +17,9 @@ import com.dooz.shield.data.RoomTimelineSink
 import com.dooz.shield.data.RulePackStore
 import com.dooz.shield.data.RulePackVerifierProvider
 import com.dooz.shield.data.ShieldDatabase
+import com.dooz.shield.security.DoozShieldBrainClient
 import com.dooz.shield.security.ExternalSandboxClient
+import com.dooz.shield.security.ShieldBrainClient
 import com.dooz.shield.security.VirusTotalSandboxClient
 import dagger.Module
 import dagger.Provides
@@ -43,6 +45,12 @@ object AppModule {
     fun provideExternalSandboxClient(
         impl: VirusTotalSandboxClient,
     ): ExternalSandboxClient = impl
+
+    @Provides
+    @Singleton
+    fun provideShieldBrainClient(
+        impl: DoozShieldBrainClient,
+    ): ShieldBrainClient = impl
 
     @Provides
     @Singleton

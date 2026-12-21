@@ -308,4 +308,24 @@
     <string name="evidence_external_behavior_available">The external provider returned a behavior or observation summary.</string>
     <string name="evidence_external_behavior_unavailable">The external provider did not return a behavior summary; no dynamic safety conclusion was made.</string>
     <string name="evidence_external_scan_incomplete">The external analysis was not completed; local static facts are still shown separately.</string>
+    <string name="scan_source_server_brain">Website server brain</string>
+    <string name="server_brain_title">Website server brain</string>
+    <string name="server_brain_description">Send a link or selected file to a server you configure. Results stay separate from local and VirusTotal analysis.</string>
+    <string name="server_brain_base_url">Server base URL (HTTPS)</string>
+    <string name="server_brain_app_key">App key (optional; memory only)</string>
+    <string name="server_brain_consent">I consent to send this link or file to the configured server.</string>
+    <string name="server_brain_probe_consent">Allow a bounded live URL probe (HTTPS only; the server must enable it).</string>
+    <string name="server_brain_note">The server does not execute files. DEX and permission analysis are shown only when actually returned.</string>
+    <string name="server_brain_scan_link">Scan link on server</string>
+    <string name="server_brain_scan_apk">Choose APK for server scan</string>
+    <string name="server_brain_result_heading">Server brain evidence</string>
+    <string name="server_brain_report_format">Report: %1$s</string>
+    <string name="server_brain_scope_format">Scope: %1$s</string>
+    <string name="server_brain_sha_format">SHA-256: %1$s</string>
+    <string name="server_brain_size_format">Size: %1$d bytes</string>
+    <string name="server_brain_network_format">Network observation: %1$s</string>
+    <string name="server_brain_error_format">Server error: %1$s</string>
+    <string name="server_brain_hide_findings">Hide server findings</string>
+    <string name="server_brain_show_findings">Show server findings (%1$d)</string>
+    <string name="server_brain_recommendations">Recommendations</string>
 </resources>
