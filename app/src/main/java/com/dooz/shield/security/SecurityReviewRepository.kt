@@ -341,7 +341,7 @@ class SecurityReviewRepository @Inject constructor(
         val reviews = metadata?.requestedPermissions?.map {
             PermissionReviewPolicy.review(it, AppCategory.UNDEFINED)
         }.orEmpty()
-        SecurityScanResult(
+        return SecurityScanResult(
             kind = ScanKind.APK,
             subject = fileName,
             report = report,
@@ -384,6 +384,7 @@ class SecurityReviewRepository @Inject constructor(
             scope = brain.meta?.optString("scope")?.takeIf { value -> value.isNotBlank() },
         )
         return local.copy(
+            subject = brain.subject.ifBlank { local.subject },
             report = local.report.copy(
                 verdict = verdict,
                 severity = maxOf(local.report.severity, brain.toAppSeverity()),

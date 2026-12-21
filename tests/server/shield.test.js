@@ -5,6 +5,7 @@ import { MemoryShieldStore } from '../../server/shield/store.js';
 import { ShieldService } from '../../server/shield/routes.js';
 import { analyzeFile, analyzeUrl, assertPublicProbeUrl, probeUrl } from '../../server/shield/scanners.js';
 import { runResearch } from '../../server/shield/researcher.js';
+import { createShieldWorker } from '../../server/shield/worker.js';
 import { decodeBase64, MAX_FILE_BYTES } from '../../server/shield/contract.js';
 import { sha256Hex } from '../../core/storage/hash.js';
 import { isPrivateStaticFile } from '../../platform/shared/static-paths.js';
@@ -166,6 +167,21 @@ test('researcher normalizes public feeds without visiting listed URLs', async ()
   assert.equal((await store.listThreats()).length >= 4, true);
   const rules = await store.listRules();
   assert.equal(rules.some((rule) => rule.value === 'phish.example' && rule.reviewRequired), true);
+});
+
+test('worker adapter reads app authentication from the invocation environment', async () => {
+  const worker = createShieldWorker();
+  const env = { DOOZ_SHIELD_APP_KEY: 'worker-secret' };
+  const status = await worker.fetch(request('/api/shield/status'), env);
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).auth, 'required');
+  const body = { url: 'https://example.com/' };
+  const denied = await worker.fetch(request('/api/shield/scan-url', { method: 'POST', body }), env);
+  assert.equal(denied.status, 403);
+  const allowed = await worker.fetch(request('/api/shield/scan-url', {
+    method: 'POST', body, headers: { 'X-App-Key': 'worker-secret' },
+  }), env);
+  assert.equal(allowed.status, 201);
 });
 
 test('static file policy keeps temporary shield metadata private', () => {

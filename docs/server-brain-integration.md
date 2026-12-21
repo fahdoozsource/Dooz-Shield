@@ -55,20 +55,25 @@ Copy or package `server/shield/` and `platform/shared/ui/shield/` into the main 
 ```js
 import { createShieldWorker } from './server/shield/worker.js';
 
-const shield = createShieldWorker({
-  // Provide a persistent D1/KV-backed store in production.
-  appKey: env.DOOZ_SHIELD_APP_KEY || '',
-  ownerKey: env.DOOZ_SHIELD_OWNER_KEY || '',
-  allowLiveProbe: env.DOOZ_SHIELD_ALLOW_LIVE_PROBE === 'true',
-});
+// Provide a persistent D1/KV-backed store in production.
+const shield = createShieldWorker({ /* store: persistentStore */ });
 
-// In the main worker fetch handler, before the existing asset fallback:
-// if (url.pathname.startsWith('/api/shield/')) return shield.fetch(request, env, ctx);
-// Serve public/shield/index.html and its assets for /shield.
-
-// In the existing scheduled handler, optionally:
-// await shield.scheduled(event, env, ctx);
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    // Mount before the existing asset fallback; leave existing routes intact.
+    if (url.pathname.startsWith('/api/shield/')) return shield.fetch(request, env, ctx);
+    // Serve public/shield/index.html and its assets for /shield.
+    // Continue with the main site's existing fetch handling.
+  },
+  async scheduled(event, env, ctx) {
+    // Optional; configure the desired cron trigger in the main Worker.
+    return shield.scheduled(event, env, ctx);
+  },
+};
 ```
+
+`DOOZ_SHIELD_APP_KEY`, `DOOZ_SHIELD_OWNER_KEY`, and `DOOZ_SHIELD_ALLOW_LIVE_PROBE` are read from the Worker `env` on the first invocation. Explicit options passed to `createShieldWorker` take precedence.
 
 The adapter's default store is memory-only and is intended for reference/tests. A production deployment needs a persistent store adapter and distributed rate limiting. The researcher fetches only hard-coded public feeds when explicitly run; it does not visit URLs listed in those feeds. Feed-derived domain rules are marked `SUSPICIOUS` and `reviewRequired`, not automatic proof of malware. No live research run was performed by the tests.
 

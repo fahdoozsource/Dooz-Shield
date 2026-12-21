@@ -8,7 +8,7 @@ Pull request: [#6](https://github.com/fahdoozsource/Dooz-Shield/pull/6) — see 
 
 The current branch adds a bilingual `/shield` page linked from the reference website, bounded `/api/shield/*` routes, sanitized report metadata, conservative URL/file review, optional public-feed research, and an Android **Website server brain** client. Server and local/external evidence remain separate. APK server scanning and local inspection now use the same bounded byte snapshot rather than reopening the selected URI.
 
-The reference server also blocks direct static access to `tmp/` and the persisted shield data directory. Local validation for this integration passes `npm run check`, `npm test` (31/31), `npm run check:android` (328 strings × 3 locales), `npm run i18n:validate` (225 keys × 3 locales), Python companion tests (4/4), and `git diff --check`.
+The reference server also blocks direct static access to `tmp/` and the persisted shield data directory. Local validation for this integration passes `npm run check`, `npm test` (32/32), `npm run check:android` (328 strings × 3 locales), `npm run i18n:validate` (225 keys × 3 locales), Python companion tests (4/4), and `git diff --check`.
 
 The main `dooz-fix-phone` website is a separate repository and has not been modified or deployed by this branch. Deployment needs a persistent production store, credentials, and the mounting/cron configuration in `docs/server-brain-integration.md`. Live network probes and real research runs have not been performed. The latest Android CI result for this integration must be checked on the current commit; the older results below are historical.
 
