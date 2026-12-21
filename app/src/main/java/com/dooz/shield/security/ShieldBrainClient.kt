@@ -186,7 +186,11 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
                     ?: "BRAIN_HTTP_ERROR"
                 throw ShieldBrainException(code, code, status)
             }
-            return JSONObject(text)
+            return try {
+                JSONObject(text)
+            } catch (_: Exception) {
+                throw ShieldBrainException("BRAIN_RESPONSE_INVALID")
+            }
         } catch (error: ShieldBrainException) {
             throw error
         } catch (error: CancellationException) {
@@ -296,11 +300,17 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
 
         fun parseStatus(json: JSONObject?): ShieldBrainStatus? {
             if (json == null) return null
+            val guardian = json.optJSONObject("guardian") ?: return null
+            if (!guardian.has("enabled")) return null
+            val rulesCount = json.optInt("rulesCount", -1)
+            val threatsCount = json.optInt("threatsCount", -1)
+            if (rulesCount < 0 || threatsCount < 0) return null
             return ShieldBrainStatus(
-                guardianEnabled = json.optJSONObject("guardian")?.optBoolean("enabled") == true,
-                lastResearchAt = json.optString("lastResearchAt").takeIf { it.isNotBlank() },
-                rulesCount = json.optInt("rulesCount"),
-                threatsCount = json.optInt("threatsCount"),
+                guardianEnabled = guardian.optBoolean("enabled"),
+                lastResearchAt = json.optString("lastResearchAt")
+                    .takeIf { it.isNotBlank() && it != "null" },
+                rulesCount = rulesCount,
+                threatsCount = threatsCount,
                 liveProbe = json.optString("liveProbe").ifBlank { "disabled" },
             )
         }

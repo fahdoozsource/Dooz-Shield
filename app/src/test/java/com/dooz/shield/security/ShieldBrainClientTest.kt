@@ -49,6 +49,7 @@ class ShieldBrainClientTest {
     @Test
     fun rejectsUnknownVerdictAndParsesStatusAndThreats() {
         assertNull(DoozShieldBrainClient.parseResult(JSONObject("{\"verdict\":\"CLEAN\"}")))
+        assertNull(DoozShieldBrainClient.parseStatus(JSONObject("{}")))
         val status = DoozShieldBrainClient.parseStatus(
             JSONObject("{\"guardian\":{\"enabled\":true},\"lastResearchAt\":\"2026-01-01T00:00:00Z\",\"rulesCount\":4,\"threatsCount\":8,\"liveProbe\":\"disabled\"}"),
         )!!

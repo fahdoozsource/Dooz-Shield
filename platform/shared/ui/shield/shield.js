@@ -16,6 +16,7 @@ const dictionary = {
     scope: 'Scope', network: 'Network', source: 'Source', report: 'Report', noFindings: 'No strong finding was returned; this is not proof of safety.',
     recommendations: 'Recommendations', refreshError: 'Could not load server data.', liveDisabled: 'Live probe is disabled on this server.',
     appKey: 'App key (optional; memory only)', appKeyNote: 'Used only for this page session when the server requires X-App-Key.',
+    checking: 'checking…', guardianOnline: 'guardian online', guardianOffline: 'guardian offline', threatsLabel: 'threats',
   },
   ar: {
     eyebrow: 'فحص على السيرفر', title: 'عقل دوس شيلد',
@@ -34,6 +35,7 @@ const dictionary = {
     scope: 'النطاق', network: 'الشبكة', source: 'المصدر', report: 'التقرير', noFindings: 'لم تُرجع نتيجة قوية؛ هذا ليس دليل أمان.',
     recommendations: 'التوصيات', refreshError: 'تعذر تحميل بيانات السيرفر.', liveDisabled: 'الفحص الشبكي المباشر معطل على هذا السيرفر.',
     appKey: 'مفتاح التطبيق (اختياري؛ في الذاكرة فقط)', appKeyNote: 'يُستخدم في هذه الجلسة فقط إذا طلب السيرفر X-App-Key.',
+    checking: 'جارٍ التحقق…', guardianOnline: 'الحماية تعمل', guardianOffline: 'الحماية متوقفة', threatsLabel: 'تهديدات',
   },
 };
 
@@ -191,7 +193,7 @@ async function refreshThreats() {
 async function refreshStatus() {
   try {
     const status = await api('/api/shield/status');
-    $('#service-status').textContent = `${status.guardian?.enabled ? 'guardian' : 'offline'} · ${status.threatsCount || 0} threats`;
+    $('#service-status').textContent = `${status.guardian?.enabled ? t('guardianOnline') : t('guardianOffline')} · ${status.threatsCount || 0} ${t('threatsLabel')}`;
     $('#protection').textContent = JSON.stringify({ guardian: status.guardian, researcher: status.researcher, liveProbe: status.liveProbe, limits: status.limits });
   } catch { $('#service-status').textContent = t('refreshError'); }
 }
@@ -202,6 +204,10 @@ function bind() {
   $('#refresh-history').addEventListener('click', refreshHistory);
   $('#language').addEventListener('click', () => { locale = locale === 'en' ? 'ar' : 'en'; applyLanguage(); });
   $('#app-key').addEventListener('input', (event) => { appKey = event.target.value; });
+  $('#app-key').addEventListener('change', () => {
+    // Reports and rules are authenticated when the server configures a key.
+    Promise.all([refreshHistory(), refreshThreats(), refreshStatus()]).catch(() => {});
+  });
 }
 
 applyLanguage();

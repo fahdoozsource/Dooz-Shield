@@ -359,7 +359,15 @@ class SecurityReviewRepository @Inject constructor(
         local: SecurityScanResult,
         brain: ShieldBrainResult,
     ): SecurityScanResult {
-        val verdict = brain.toAppVerdict()
+        val brainVerdict = brain.toAppVerdict()
+        // A server result adds evidence; it must never downgrade a stronger
+        // local or server finding to a deferred/safe-looking result.
+        val verdict = when {
+            local.report.verdict == Verdict.MALICIOUS || brainVerdict == Verdict.MALICIOUS -> Verdict.MALICIOUS
+            local.report.verdict == Verdict.ERROR || brainVerdict == Verdict.ERROR -> Verdict.ERROR
+            local.report.verdict == Verdict.SUSPICIOUS || brainVerdict == Verdict.SUSPICIOUS -> Verdict.SUSPICIOUS
+            else -> Verdict.DEFERRED
+        }
         val analysis = ServerBrainAnalysis(
             reportId = brain.reportId,
             findings = brain.findings.map {
@@ -378,7 +386,7 @@ class SecurityReviewRepository @Inject constructor(
         return local.copy(
             report = local.report.copy(
                 verdict = verdict,
-                severity = brain.toAppSeverity(),
+                severity = maxOf(local.report.severity, brain.toAppSeverity()),
                 action = if (verdict == Verdict.MALICIOUS) "WARN" else "REVIEW",
                 confidence = 0.5f,
                 evidence = (
