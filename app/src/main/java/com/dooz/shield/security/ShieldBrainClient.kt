@@ -526,6 +526,7 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
                 meta?.let { if (it.has("size")) it.optLong("size") else null }
             }
             val agent = json.optJSONObject("agent_text")
+            val sampled = meta?.optBoolean("sampled", false) == true
             val score = json.optInt("score", 0)
             val severity = json.optString("severity").uppercase().ifBlank {
                 when {
@@ -548,7 +549,7 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
                 size = size,
                 score = score,
                 attackTypes = attacks,
-                sampled = meta?.optBoolean("sampled", false) == true,
+                sampled = sampled,
                 partial = meta?.optBoolean("partial", false) == true || sampled,
                 agentThreatAr = agent?.optString("threat_ar").orEmpty().take(1000),
                 agentThreatEn = agent?.optString("threat_en").orEmpty().take(1000),
