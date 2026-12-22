@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dooz.shield.common.AppPermissionScan
 import com.dooz.shield.common.SecurityScanResult
-import com.dooz.shield.security.DoozShieldBrainClient
 import com.dooz.shield.security.SecurityReviewRepository
 import com.dooz.shield.security.ShieldBrainClient
 import com.dooz.shield.security.ShieldBrainThreat
@@ -24,7 +23,7 @@ import javax.inject.Inject
 class ShieldViewModel @Inject constructor(
     private val repository: SecurityReviewRepository,
     private val updateChecker: ShieldUpdateChecker,
-    private val shieldBrainClient: ShieldBrainClient = DoozShieldBrainClient(),
+    private val shieldBrainClient: ShieldBrainClient,
 ) : ViewModel() {
     private val _results = MutableStateFlow<List<SecurityScanResult>>(emptyList())
     val results: StateFlow<List<SecurityScanResult>> = _results
@@ -44,22 +43,32 @@ class ShieldViewModel @Inject constructor(
     private val _threats = MutableStateFlow<List<ShieldBrainThreat>>(emptyList())
     val threats: StateFlow<List<ShieldBrainThreat>> = _threats
 
+    @Volatile
+    private var configuredBaseUrl: String = ""
+
     init {
         viewModelScope.launch {
             while (true) {
-                try {
-                    _update.value = updateChecker.check()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    // Update checks are best-effort and silent offline.
+                val baseUrl = configuredBaseUrl
+                if (baseUrl.isNotBlank()) {
+                    try {
+                        _update.value = updateChecker.check(baseUrl)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // Update checks are best-effort and silent offline.
+                    }
+                    // Refresh status/rules and the localized threat table daily.
+                    refreshThreats(baseUrl)
                 }
                 delay(ShieldUpdateChecker.ONE_DAY_MS)
-                // Refresh status/rules and the localized threat table daily.
-                refreshThreats()
             }
         }
-        refreshThreats()
+    }
+
+    /** Remember only the user-entered endpoint; never persist an app key. */
+    fun configureServer(baseUrl: String) {
+        configuredBaseUrl = baseUrl.trim().trimEnd('/')
     }
 
     fun dismissUpdate() {
@@ -72,19 +81,40 @@ class ShieldViewModel @Inject constructor(
         }
     }
 
-    fun refreshThreats() {
+    fun refreshThreats(baseUrl: String = configuredBaseUrl) {
+        val target = baseUrl.trim().trimEnd('/')
+        if (target.isEmpty()) {
+            _threats.value = emptyList()
+            return
+        }
         viewModelScope.launch {
             try {
                 // Status triggers the server's 24-hour research/rules refresh;
                 // threats are fetched separately for the localized table.
-                shieldBrainClient.fetchStatus()
-                _threats.value = shieldBrainClient.fetchThreats()
+                shieldBrainClient.fetchStatus(target, null)
+                _threats.value = shieldBrainClient.fetchThreats(target, null)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 _threats.value = emptyList()
             }
         }
+    }
+
+    /** Explicitly refresh update metadata for the configured user endpoint. */
+    fun refreshServerMetadata(baseUrl: String = configuredBaseUrl) {
+        val target = baseUrl.trim().trimEnd('/')
+        if (target.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                _update.value = updateChecker.check(target)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // A failed update request must not interrupt the UI.
+            }
+        }
+        refreshThreats(target)
     }
 
     fun checkLink(value: String, inspectNetwork: Boolean = false) {

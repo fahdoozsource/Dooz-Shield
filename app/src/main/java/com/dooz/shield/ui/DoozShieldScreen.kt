@@ -188,6 +188,7 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
                 update = update,
                 threats = threats,
+                serverBaseUrl = serverBaseUrl,
                 onOpenScan = { selectedTab = ShieldTab.SCAN },
                 onOpenApps = { selectedTab = ShieldTab.APPS },
                 onDownload = { url ->
@@ -196,7 +197,14 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                     }
                 },
                 onDismissUpdate = viewModel::dismissUpdate,
-                onRefreshThreats = viewModel::refreshThreats,
+                onRefreshUpdates = { baseUrl ->
+                    viewModel.configureServer(baseUrl)
+                    viewModel.refreshServerMetadata(baseUrl)
+                },
+                onRefreshThreats = { baseUrl ->
+                    viewModel.configureServer(baseUrl)
+                    viewModel.refreshThreats(baseUrl)
+                },
             )
             ShieldTab.SCAN -> ScanContent(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -241,7 +249,10 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 serverApiKey = serverApiKey,
                 serverConsent = serverConsent,
                 serverProbeConsent = serverProbeConsent,
-                onServerBaseUrlChange = { serverBaseUrl = it },
+                onServerBaseUrlChange = {
+                    serverBaseUrl = it
+                    viewModel.configureServer(it)
+                },
                 onServerApiKeyChange = { serverApiKey = it },
                 onServerConsentChange = { serverConsent = it },
                 onServerProbeConsentChange = { serverProbeConsent = it },
@@ -284,11 +295,13 @@ private fun HomeContent(
     modifier: Modifier,
     update: ShieldUpdateSnapshot,
     threats: List<ShieldBrainThreat>,
+    serverBaseUrl: String,
     onOpenScan: () -> Unit,
     onOpenApps: () -> Unit,
     onDownload: (String) -> Unit,
     onDismissUpdate: () -> Unit,
-    onRefreshThreats: () -> Unit,
+    onRefreshUpdates: (String) -> Unit,
+    onRefreshThreats: (String) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -296,8 +309,22 @@ private fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { HeroCard() }
-        item { UpdateCard(update = update, onDownload = onDownload, onDismiss = onDismissUpdate) }
-        item { ThreatsCard(threats = threats, onRefresh = onRefreshThreats) }
+        item {
+            UpdateCard(
+                update = update,
+                onDownload = onDownload,
+                onDismiss = onDismissUpdate,
+                canRefresh = serverBaseUrl.isNotBlank(),
+                onRefresh = { onRefreshUpdates(serverBaseUrl) },
+            )
+        }
+        item {
+            ThreatsCard(
+                threats = threats,
+                canRefresh = serverBaseUrl.isNotBlank(),
+                onRefresh = { onRefreshThreats(serverBaseUrl) },
+            )
+        }
         item {
             SectionCard(
                 title = stringResource(R.string.home_actions_title),
@@ -457,14 +484,23 @@ private fun UpdateCard(
     update: ShieldUpdateSnapshot,
     onDownload: (String) -> Unit,
     onDismiss: () -> Unit,
+    canRefresh: Boolean,
+    onRefresh: () -> Unit,
 ) {
     val arabic = Locale.getDefault().language == "ar"
     val notes = if (arabic) update.brainNotesAr else update.brainNotesEn
-    if (!update.updateAvailable && notes.isEmpty()) return
+    if (!update.updateAvailable && notes.isEmpty() && !canRefresh) return
     SectionCard(
         title = stringResource(R.string.update_available_title),
         description = stringResource(R.string.update_available_description),
     ) {
+        TextButton(
+            onClick = onRefresh,
+            enabled = canRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.update_refresh))
+        }
         if (update.updateAvailable) {
             Text(stringResource(R.string.update_version_format, update.appVersion))
             Button(onClick = { onDownload(update.apkUrl) }, modifier = Modifier.fillMaxWidth()) {
@@ -482,6 +518,7 @@ private fun UpdateCard(
 @Composable
 private fun ThreatsCard(
     threats: List<ShieldBrainThreat>,
+    canRefresh: Boolean,
     onRefresh: () -> Unit,
 ) {
     val arabic = Locale.getDefault().language == "ar"
@@ -489,7 +526,11 @@ private fun ThreatsCard(
         title = stringResource(R.string.threats_title),
         description = stringResource(R.string.threats_description),
     ) {
-        OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = onRefresh,
+            enabled = canRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Text(stringResource(R.string.threats_refresh))
         }
         if (threats.isEmpty()) {

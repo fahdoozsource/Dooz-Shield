@@ -72,6 +72,23 @@ test('v2 audit and research require the existing owner key', async () => {
   assert.equal(ownerKeyMatches('', { OWNERCUSTOM_KEY: 'owner-key' }), false);
 });
 
+test('v2 app routes require an app key and never accept owner credentials', async () => {
+  const env = { ...envWithKey(), APP_API_KEY: 'app-key' };
+  const scan = (headers = {}) => handleV2Shield(
+    jsonRequest('/api/shield/scan-url', { url: 'https://example.com' }, headers),
+    env, {}, new URL('https://shield.test/api/shield/scan-url'),
+  );
+  assert.equal((await scan()).status, 403);
+  assert.equal((await scan({ 'X-Owner-Key': 'owner-key' })).status, 403);
+  assert.equal((await scan({ 'X-App-Key': 'owner-key' })).status, 403);
+  assert.equal((await scan({ 'X-App-Key': 'app-key' })).status, 200);
+  const reports = await handleV2Shield(
+    request('/api/shield/reports', { headers: { 'X-App-Key': 'app-key' } }),
+    env, {}, new URL('https://shield.test/api/shield/reports'),
+  );
+  assert.equal(reports.status, 200);
+});
+
 test('APK samples are labelled and a local SHA-256 is matched', async () => {
   const data = new TextEncoder().encode('dex test sample');
   const result = await scanApkParts({

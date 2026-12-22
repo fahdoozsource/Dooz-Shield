@@ -181,29 +181,8 @@ interface ShieldVersionClient {
     suspend fun fetchVersion(baseUrl: String, appKey: String?): ShieldVersionInfo
 }
 
+/** All network operations require an explicit caller-supplied base URL. */
 interface ShieldBrainClient : ShieldVersionClient {
-    suspend fun scanLink(
-        url: String,
-        probe: Boolean,
-        appKey: String?,
-        consent: Boolean = false,
-    ): ShieldBrainResult
-
-    suspend fun scanFile(
-        b64: String,
-        name: String,
-        appKey: String? = null,
-    ): ShieldBrainResult
-
-    suspend fun scanApk(
-        parts: ApkScanParts,
-        appKey: String? = null,
-    ): ShieldBrainResult
-
-    suspend fun fetchThreats(): List<ShieldBrainThreat>
-    suspend fun fetchStatus(): ShieldBrainStatus
-
-    // Explicit-base-URL forms keep the existing integration source-compatible.
     suspend fun scanLink(
         baseUrl: String,
         url: String,
@@ -231,27 +210,6 @@ interface ShieldBrainClient : ShieldVersionClient {
 
 @Singleton
 class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
-    private var baseUrl: String = DEFAULT_BASE_URL
-
-    internal constructor(baseUrl: String) : this() {
-        this.baseUrl = baseUrl.trim().trimEnd('/')
-    }
-
-    override suspend fun scanLink(
-        url: String,
-        probe: Boolean,
-        appKey: String?,
-        consent: Boolean,
-    ): ShieldBrainResult = post(
-        baseUrl,
-        "/api/shield/scan-url",
-        JSONObject()
-            .put("url", url.trim())
-            .put("probe", probe)
-            .put("consent", consent),
-        appKey,
-    )
-
     override suspend fun scanLink(
         baseUrl: String,
         url: String,
@@ -267,20 +225,6 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
             .put("consent", consent),
         appKey,
     )
-
-    override suspend fun scanFile(
-        b64: String,
-        name: String,
-        appKey: String?,
-    ): ShieldBrainResult {
-        validateBase64(b64)
-        return post(
-            baseUrl,
-            "/api/shield/scan-file",
-            JSONObject().put("name", name.take(120)).put("content", b64),
-            appKey,
-        )
-    }
 
     override suspend fun scanFile(
         baseUrl: String,
@@ -303,11 +247,6 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
 
     override suspend fun scanApk(
         parts: ApkScanParts,
-        appKey: String?,
-    ): ShieldBrainResult = scanApk(parts, baseUrl, appKey)
-
-    override suspend fun scanApk(
-        parts: ApkScanParts,
         baseUrl: String,
         appKey: String?,
     ): ShieldBrainResult {
@@ -319,8 +258,6 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
         return post(baseUrl, "/api/shield/scan-apk", JSONObject(body), appKey)
     }
 
-    override suspend fun fetchThreats(): List<ShieldBrainThreat> = fetchThreats(baseUrl, null)
-
     override suspend fun fetchThreats(
         baseUrl: String,
         appKey: String?,
@@ -329,8 +266,6 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
         val items = json.optJSONArray("items") ?: JSONArray()
         (0 until items.length()).mapNotNull { index -> parseThreat(items.optJSONObject(index)) }
     }
-
-    override suspend fun fetchStatus(): ShieldBrainStatus = fetchStatus(baseUrl, null)
 
     override suspend fun fetchStatus(
         baseUrl: String,
@@ -445,25 +380,7 @@ class DoozShieldBrainClient @Inject constructor() : ShieldBrainClient {
         return output.toString(StandardCharsets.UTF_8.name())
     }
 
-    private fun validateBase64(value: String) {
-        val maxEncoded = ((MAX_FILE_BYTES + 2) / 3) * 4
-        if (value.length > maxEncoded) throw ShieldBrainException("BRAIN_FILE_SIZE_INVALID")
-        try {
-            val bytes = Base64.getDecoder().decode(value)
-            if (bytes.isEmpty() || bytes.size.toLong() > MAX_FILE_BYTES ||
-                Base64.getEncoder().encodeToString(bytes) != value
-            ) {
-                throw ShieldBrainException("BRAIN_FILE_SIZE_INVALID")
-            }
-        } catch (error: ShieldBrainException) {
-            throw error
-        } catch (_: Exception) {
-            throw ShieldBrainException("BRAIN_FILE_ENCODING_INVALID")
-        }
-    }
-
     companion object {
-        const val DEFAULT_BASE_URL = "https://doozfixphone.fahdooz.workers.dev"
         const val MAX_FILE_BYTES = 5 * 1024 * 1024
         const val MAX_JSON_BYTES = 8 * 1024 * 1024
         const val MAX_RESPONSE_BYTES = 1024 * 1024

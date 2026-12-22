@@ -4,13 +4,15 @@ Date: 2026-12-20
 Branch: `arena/e9e0e656-dooz-shield`  
 Pull request: [#7](https://github.com/fahdoozsource/Dooz-Shield/pull/7) — see the PR for the current head and checks.
 
-## Current phase: website server brain integration
+## Current phase: bounded APK and version/update integration
 
-The current branch adds a bilingual `/shield` page linked from the reference website, bounded `/api/shield/*` routes, sanitized report metadata, conservative URL/file review, optional public-feed research, and an Android **Website server brain** client. Server and local/external evidence remain separate. APK server scanning and local inspection now use the same bounded byte snapshot rather than reopening the selected URI.
+The current branch adds a bilingual `/shield` page linked from the reference website, bounded `/api/shield/*` routes, sanitized report metadata, conservative URL/file review, optional public-feed research, `/api/version`, and an Android **Website server brain** client. Server and local/external evidence remain separate. The Android server-APK flow streams the selected document once and uploads only bounded manifest/DEX/certificate samples plus the locally computed full-file hash; it does not retain, upload, or execute the complete APK.
 
-The reference server also blocks direct static access to `tmp/` and the persisted shield data directory. Local validation for this integration passes `npm run check`, `npm test` (32/32), `npm run check:android` (328 strings × 3 locales), `npm run i18n:validate` (225 keys × 3 locales), Python companion tests (4/4), and `git diff --check`.
+Update and threat metadata use an explicit user-supplied `baseUrl`; there is no hard-coded brain host or network request for an empty endpoint. Update checks are throttled and daily refresh is available after endpoint configuration. APK parts are capped at 1,500 entry names, a 2 MiB manifest, two 1.5 MiB DEX samples, and two 128 KiB certificate samples.
 
-The main `dooz-fix-phone` website is a separate repository and has not been modified or deployed by this branch. Deployment needs a persistent production store, credentials, and the mounting/cron configuration in `docs/server-brain-integration.md`. Live network probes and real research runs have not been performed. CI status for the current integration is tracked on PR #7; the older results below are historical.
+The reference server also blocks direct static access to `tmp/` and the persisted shield data directory. Local validation for this integration passes `npm run check`, `npm test` (42/42), `npm run check:android` (339 strings × 3 locales), `npm run i18n:validate` (225 keys × 3 locales), Python companion tests (4/4), and `git diff --check`. CI status for the current integration is tracked on PR #7; the older results below are historical.
+
+The main `dooz-fix-phone` website is a separate repository and has not been modified or deployed by this branch. Deployment needs a persistent production store, credentials, and the mounting/cron configuration in `docs/server-brain-integration.md`. Live network probes, real research runs, and a live end-to-end APK upload to a deployed server have not been performed.
 
 ## Historical phase: hybrid local and isolated external review
 
@@ -48,6 +50,8 @@ This is still a development build, not a complete antivirus or anti-hacking prod
 ## Pending / not yet verified
 
 - Deployment to the main `dooz-fix-phone` website with a persistent store and scheduled researcher configuration.
+- A live end-to-end sampled APK request to a deployed server, including cap/truncation behavior and confirmation that the full APK is not retained or uploaded.
+- Real-device update/threat refresh and offline behavior after explicitly configuring a server endpoint.
 - A live, consent-based VirusTotal test with a user-supplied key and a benign test link/APK, checking the actual returned engine and behavior fields.
 - Physical-device installation and visual testing of navigation, Arabic RTL, English LTR, document picking, external consent/key handling, and opening app settings.
 - Real-device permission revocation, offline behavior, battery/thermal behavior, signature rejection, and screen-off behavior.

@@ -2,6 +2,7 @@ import {
   MAX_JSON_BYTES,
   MAX_URL_LENGTH,
   ShieldError,
+  constantTimeEqual,
   decodeBase64,
   jsonResponse,
   readJson,
@@ -58,6 +59,18 @@ function blockedResponse(request, env, ctx, screening) {
 
 async function rulesFor(env) {
   return getRules(env).catch(() => []);
+}
+
+function configuredAppKey(env) {
+  return String(env.APP_API_KEY || env.VITE_APP_KEY || env.DOOZ_SHIELD_APP_KEY || '');
+}
+
+function appAuthResponse(request, env) {
+  const expected = configuredAppKey(env);
+  if (!expected) return null;
+  const supplied = request.headers.get('X-App-Key') || '';
+  if (constantTimeEqual(supplied, expected)) return null;
+  return jsonResponse({ error: 'unauthorized', code: 'app' }, 403);
 }
 
 async function saveScan(env, out, kind) {
@@ -153,6 +166,14 @@ export async function handleV2Shield(request, inputEnv, ctx, url, options = {}) 
   const ownerOnly = path === '/api/shield/audit' || path === '/api/shield/research';
   if (ownerOnly && !isOwnerRequest(request, env)) {
     return jsonResponse({ error: 'unauthorized', code: 'owner' }, 401);
+  }
+  const appOnly = (
+    (['/api/shield/reports', '/api/shield/report', '/api/shield/rules'].includes(path) && request.method === 'GET') ||
+    (['/api/shield/scan-url', '/api/shield/scan-file', '/api/shield/scan-apk'].includes(path) && request.method === 'POST')
+  );
+  if (appOnly) {
+    const authResponse = appAuthResponse(request, env);
+    if (authResponse) return authResponse;
   }
 
   if (path === '/api/version' && request.method === 'GET') {

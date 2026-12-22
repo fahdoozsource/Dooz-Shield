@@ -115,6 +115,85 @@ class ShieldBrainClientTest {
     }
 
     @Test
+    fun loopbackApkScanSendsOnlyPartsAndParsesProductionResponse() {
+        val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val failure = AtomicReference<Throwable?>()
+        val requestLine = AtomicReference<String?>()
+        val receivedBody = AtomicReference<String?>()
+        val worker = Thread {
+            try {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream()
+                    requestLine.set(readLine(input))
+                    var contentLength = 0
+                    while (true) {
+                        val line = readLine(input) ?: break
+                        if (line.isEmpty()) break
+                        if (line.lowercase().startsWith("content-length:")) {
+                            contentLength = line.substringAfter(':').trim().toInt()
+                        }
+                    }
+                    val body = ByteArray(contentLength)
+                    var offset = 0
+                    while (offset < body.size) {
+                        val count = input.read(body, offset, body.size - offset)
+                        if (count < 0) break
+                        offset += count
+                    }
+                    receivedBody.set(String(body, StandardCharsets.UTF_8))
+                    val response = JSONObject(
+                        "{\"reportId\":\"apk-1\",\"subject\":\"sample.apk\",\"kind\":\"file\",\"verdict\":\"suspicious\",\"severity\":\"HIGH\",\"findings\":[],\"recommendations\":[],\"meta\":{\"sampled\":true,\"partial\":true}}",
+                    ).toString().toByteArray(StandardCharsets.UTF_8)
+                    val output = socket.getOutputStream()
+                    output.write(
+                        (
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                                "Content-Length: ${response.size}\r\nConnection: close\r\n\r\n"
+                            ).toByteArray(StandardCharsets.US_ASCII),
+                    )
+                    output.write(response)
+                    output.flush()
+                }
+            } catch (error: Throwable) {
+                failure.set(error)
+            }
+        }
+        worker.start()
+        try {
+            val parts = ApkScanParts(
+                fileName = "sample.apk",
+                sizeBytes = 20L * 1024L * 1024L,
+                sha256 = "a".repeat(64),
+                entries = listOf("AndroidManifest.xml", "classes.dex"),
+                entryCount = 2,
+                manifest = "android.permission.SEND_SMS".toByteArray(),
+                dex = listOf(ApkScanPart("classes.dex", "dex sample".toByteArray())),
+            )
+            val result = runBlocking {
+                DoozShieldBrainClient().scanApk(
+                    parts = parts,
+                    baseUrl = "http://127.0.0.1:${server.localPort}",
+                    appKey = "secret-key",
+                )
+            }
+            worker.join(5_000)
+            assertEquals(null, failure.get())
+            assertEquals("POST /api/shield/scan-apk HTTP/1.1", requestLine.get())
+            val json = JSONObject(receivedBody.get())
+            assertEquals(1, json.optJSONArray("dex").length())
+            assertTrue(json.optString("content").isEmpty())
+            assertTrue(json.optString("contentBase64").isEmpty())
+            assertTrue(json.optString("apk").isEmpty())
+            assertEquals(Verdict.SUSPICIOUS, result.toAppVerdict())
+            assertTrue(result.sampled)
+            assertTrue(result.partial)
+        } finally {
+            server.close()
+            worker.join(5_000)
+        }
+    }
+
+    @Test
     fun parsesProductionVerdictEvidenceSamplingAndVersion() {
         val result = DoozShieldBrainClient.parseResult(
             JSONObject(

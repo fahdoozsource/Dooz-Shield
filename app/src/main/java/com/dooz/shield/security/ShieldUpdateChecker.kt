@@ -26,23 +26,28 @@ interface ShieldUpdateStore {
     suspend fun put(value: ShieldUpdateSnapshot)
 }
 
-/** Periodic, local-only update policy. Network failures never surface an error. */
+/** Best-effort update policy. An explicit base URL is required; failures stay silent. */
 class ShieldUpdateChecker(
     private val client: ShieldVersionClient,
     private val store: ShieldUpdateStore,
-    private val baseUrl: String = DoozShieldBrainClient.DEFAULT_BASE_URL,
+    private val baseUrl: String = "",
     private val currentVersion: String = "",
     private val currentPublishedAt: String = "",
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     private val mutex = Mutex()
 
-    suspend fun check(): ShieldUpdateSnapshot = mutex.withLock {
+    suspend fun check(
+        baseUrl: String = this.baseUrl,
+        appKey: String? = null,
+    ): ShieldUpdateSnapshot = mutex.withLock {
         val previous = try {
             store.get()
         } catch (_: Exception) {
             ShieldUpdateSnapshot()
         }
+        val requestedBaseUrl = baseUrl.trim().trimEnd('/')
+        if (requestedBaseUrl.isEmpty()) return@withLock previous
         val now = clock()
         if (previous.lastCheckAt > 0L) {
             val elapsed = now - previous.lastCheckAt
@@ -59,7 +64,7 @@ class ShieldUpdateChecker(
             return@withLock previous
         }
         return@withLock try {
-            val info = client.fetchVersion(baseUrl, null)
+            val info = client.fetchVersion(requestedBaseUrl, appKey)
             val app = info.app ?: return@withLock attempted
             if (!safeApkUrl(app.apkUrl)) return@withLock attempted
             val update = isUpdateAvailable(app, previous)

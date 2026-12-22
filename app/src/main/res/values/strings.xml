@@ -333,6 +333,7 @@
     <string name="update_version_format">Version: %1$s</string>
     <string name="update_download">Download update</string>
     <string name="update_dismiss">Not now</string>
+    <string name="update_refresh">Check for updates</string>
     <string name="update_brain_notes">Shield brain notes</string>
     <string name="threats_title">Threat intelligence</string>
     <string name="threats_description">Localized threats from the Dooz Shield research feed.</string>

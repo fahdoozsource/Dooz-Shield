@@ -333,6 +333,7 @@
     <string name="update_version_format">الإصدار: %1$s</string>
     <string name="update_download">حمّل التحديث</string>
     <string name="update_dismiss">مش دلوقتي</string>
+    <string name="update_refresh">افحص عن التحديثات</string>
     <string name="update_brain_notes">ملاحظات عقل الشيلد</string>
     <string name="threats_title">التهديدات</string>
     <string name="threats_description">تهديدات مترجمة من feeds أبحاث Dooz Shield.</string>

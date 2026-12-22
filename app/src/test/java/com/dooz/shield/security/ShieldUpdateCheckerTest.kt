@@ -18,18 +18,27 @@ class ShieldUpdateCheckerTest {
             currentVersion = "1.0.0",
             clock = { now },
         )
-        assertTrue(checker.check().updateAvailable)
+        assertTrue(checker.check("https://brain.test").updateAvailable)
         assertEquals(1, client.calls)
-        checker.check()
+        checker.check("https://brain.test")
         assertEquals(1, client.calls)
         now += ShieldUpdateChecker.ONE_HOUR_MS + 1
-        checker.check()
+        checker.check("https://brain.test")
         assertEquals(2, client.calls)
-        checker.check()
+        checker.check("https://brain.test")
         assertEquals(2, client.calls)
         now += ShieldUpdateChecker.ONE_DAY_MS
-        checker.check()
+        checker.check("https://brain.test")
         assertEquals(3, client.calls)
+    }
+
+    @Test
+    fun blankBaseUrlDoesNotContactNetwork() = runBlocking {
+        val client = FakeVersionClient(versionInfo())
+        val checker = ShieldUpdateChecker(client, MemoryStore())
+        val snapshot = checker.check()
+        assertFalse(snapshot.updateAvailable)
+        assertEquals(0, client.calls)
     }
 
     @Test
@@ -37,11 +46,11 @@ class ShieldUpdateCheckerTest {
         var now = 5_000_000L
         val client = FakeVersionClient(versionInfo(), fail = true)
         val checker = ShieldUpdateChecker(client, MemoryStore(), clock = { now })
-        val first = checker.check()
+        val first = checker.check("https://brain.test")
         assertFalse(first.updateAvailable)
         assertEquals(1, client.calls)
         now += 1000
-        checker.check()
+        checker.check("https://brain.test")
         assertEquals(1, client.calls)
     }
 
@@ -59,10 +68,10 @@ class ShieldUpdateCheckerTest {
             currentPublishedAt = "2026-12-20T00:00:00Z",
             clock = { now },
         )
-        assertTrue(checker.check().updateAvailable)
+        assertTrue(checker.check("https://brain.test").updateAvailable)
         checker.dismiss()
         now += ShieldUpdateChecker.ONE_DAY_MS
-        assertFalse(checker.check().updateAvailable)
+        assertFalse(checker.check("https://brain.test").updateAvailable)
     }
 
     private fun versionInfo(
