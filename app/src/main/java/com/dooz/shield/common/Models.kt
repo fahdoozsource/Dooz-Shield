@@ -114,6 +114,7 @@ enum class ScanSource {
     EXTERNAL_PROVIDER,
     EXTERNAL_SANDBOX,
     ADB_EMULATOR,
+    SERVER_BRAIN,
 }
 
 enum class ExternalBehaviorStatus {
@@ -146,6 +147,18 @@ data class ExternalSandboxAnalysis(
     val error: String? = null,
 )
 
+data class ServerBrainAnalysis(
+    val reportId: String,
+    val status: String = "completed",
+    val findings: List<ScanDetail> = emptyList(),
+    val recommendations: List<ScanDetail> = emptyList(),
+    val network: ScanDetail? = null,
+    val sha256: String? = null,
+    val size: Long? = null,
+    val scope: String? = null,
+    val error: String? = null,
+)
+
 data class SecurityScanResult(
     val kind: ScanKind,
     val subject: String,
@@ -156,6 +169,7 @@ data class SecurityScanResult(
     val otherPermissions: List<PermissionReview> = emptyList(),
     val source: ScanSource = ScanSource.LOCAL,
     val externalAnalysis: ExternalSandboxAnalysis? = null,
+    val serverAnalysis: ServerBrainAnalysis? = null,
 )
 
 enum class PermissionAssessment {

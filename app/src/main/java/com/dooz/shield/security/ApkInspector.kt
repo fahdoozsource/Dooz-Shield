@@ -40,6 +40,14 @@ class ApkInspector @Inject constructor() {
             return ApkInspection(fileName = fileName, error = "APK_READ_ERROR")
         } ?: return ApkInspection(fileName = fileName, error = "APK_FILE_TOO_LARGE")
 
+        return inspect(bytes, fileName)
+    }
+
+    /** Inspect an already bounded snapshot without reading a content URI again. */
+    fun inspect(bytes: ByteArray, fileName: String): ApkInspection {
+        if (bytes.size.toLong() > DEFAULT_MAX_BYTES) {
+            return ApkInspection(fileName = fileName, error = "APK_FILE_TOO_LARGE")
+        }
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val hash = digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val isZip = bytes.size >= 4 &&

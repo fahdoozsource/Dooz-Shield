@@ -30,6 +30,12 @@ The external section requires a user-supplied VirusTotal API key and an explicit
 
 The guided demo, internal agent cards, battery metrics, and synthetic protection scores are no longer part of the main screen. Link and APK results appear next to their inputs instead of being buried below the installed-app list. Hash and package metadata are shown as facts, not safety scores. Purifier compares only explicitly supplied signature evidence. Missing evidence produces `DEFERRED`, not a safety claim. Automatic virus blocking, cross-app remediation, and network interception remain outside this phase; VirusTotal is an explicit opt-in provider, not an automatic protection feed.
 
+## Website server brain integration
+
+This branch also contains an optional server-side integration module: a bilingual `/shield` page, bounded `/api/shield/*` routes, conservative URL/file review, sanitized report metadata, optional public-feed research, and a Cloudflare mounting adapter. The Android app has a separate **Website server brain** card for a user-configured HTTPS server and an in-memory optional app key. Server results use the `SERVER_BRAIN` source and remain separate from local and VirusTotal evidence.
+
+The main `dooz-fix-phone` website is a separate repository and is not modified or deployed by this branch. See [the integration guide](docs/server-brain-integration.md) for the API contract, mounting example, privacy limits, and validation steps. No protection guarantee is made; live network probes and research runs require explicit configuration and consent.
+
 ## Reference quick start
 
 Requirements: Node.js 22 or newer. There are no runtime npm dependencies.

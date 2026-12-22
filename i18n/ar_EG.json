@@ -222,5 +222,6 @@
   "checks.present": "موجود",
   "checks.missing": "مش موجود",
   "checks.apk_scope": "نطاق فحص APK",
-  "checks.apk_scope_value": "اتفتشت البنية والبصمة محليًا؛ الملف ما اتشغلش ومفيش بحث في قاعدة فيروسات."
+  "checks.apk_scope_value": "اتفتشت البنية والبصمة محليًا؛ الملف ما اتشغلش ومفيش بحث في قاعدة فيروسات.",
+  "server_brain_link": "عقل السيرفر"
 }

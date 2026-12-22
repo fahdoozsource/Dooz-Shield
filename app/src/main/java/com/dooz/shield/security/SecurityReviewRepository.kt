@@ -17,6 +17,7 @@ import com.dooz.shield.common.ScanDetail
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.ScanSource
+import com.dooz.shield.common.ServerBrainAnalysis
 import com.dooz.shield.common.ShieldEvent
 import com.dooz.shield.common.Verdict
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -40,8 +41,10 @@ class SecurityReviewRepository @Inject constructor(
     private val saqrAgent: SaqrAgent,
     private val apkInspector: ApkInspector,
     private val androidScanner: AndroidSecurityScanner,
+    private val apkPartExtractor: ApkPartExtractor = ApkPartExtractor(),
     private val linkNetworkInspector: LinkNetworkInspector = LinkNetworkInspector(),
     private val externalSandboxClient: ExternalSandboxClient = VirusTotalSandboxClient(),
+    private val shieldBrainClient: ShieldBrainClient = DoozShieldBrainClient(),
 ) {
     suspend fun checkLink(
         value: String,
@@ -126,6 +129,81 @@ class SecurityReviewRepository @Inject constructor(
         }
     }
 
+    suspend fun checkLinkServer(
+        value: String,
+        baseUrl: String,
+        appKey: String?,
+        probe: Boolean,
+        consent: Boolean,
+    ): SecurityScanResult {
+        val local = checkLink(value)
+        return try {
+            val brain = shieldBrainClient.scanLink(
+                baseUrl = baseUrl,
+                url = value.trim(),
+                appKey = appKey,
+                probe = probe,
+                consent = consent,
+            )
+            serverResult(local, brain)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: ShieldBrainException) {
+            serverErrorResult(local, error.code)
+        } catch (_: Exception) {
+            serverErrorResult(local, "BRAIN_NETWORK_ERROR")
+        }
+    }
+
+    suspend fun scanApkServer(
+        uri: Uri,
+        baseUrl: String,
+        appKey: String?,
+    ): SecurityScanResult = withContext(Dispatchers.IO) {
+        val fileName = displayName(uri)
+        val input = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (_: Exception) {
+            null
+        }
+        if (input == null) {
+            return@withContext serverErrorResult(
+                errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
+                "APK_READ_ERROR",
+            )
+        }
+        val parts = try {
+            input.use { apkPartExtractor.extract(it, fileName) }
+        } catch (error: ApkExtractionException) {
+            return@withContext serverErrorResult(
+                errorResult(fileName, error.code, Verdict.ERROR),
+                error.code,
+            )
+        } catch (_: Exception) {
+            return@withContext serverErrorResult(
+                errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
+                "APK_READ_ERROR",
+            )
+        }
+        val local = sampledApkResult(parts)
+        return@withContext try {
+            // The hash and only bounded parts leave the device. No full APK,
+            // content URI, temporary APK file, or executable payload is sent.
+            val brain = shieldBrainClient.scanApk(
+                parts = parts,
+                baseUrl = baseUrl,
+                appKey = appKey,
+            )
+            serverResult(local, brain)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: ShieldBrainException) {
+            serverErrorResult(local, error.code)
+        } catch (_: Exception) {
+            serverErrorResult(local, "BRAIN_NETWORK_ERROR")
+        }
+    }
+
     suspend fun scanApkExternal(
         uri: Uri,
         apiKey: String,
@@ -204,18 +282,32 @@ class SecurityReviewRepository @Inject constructor(
 
     suspend fun scanApk(uri: Uri): SecurityScanResult = withContext(Dispatchers.IO) {
         val fileName = displayName(uri)
-        val input = context.contentResolver.openInputStream(uri)
-        if (input == null) {
-            return@withContext errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR)
+        val read = readApkBytes(uri)
+        if (read.error != null) {
+            val verdict = if (read.error == "APK_FILE_TOO_LARGE") Verdict.DEFERRED else Verdict.ERROR
+            return@withContext errorResult(fileName, read.error, verdict)
         }
-        val inspection = input.use { apkInspector.inspect(it, fileName) }
+        val bytes = read.bytes ?: return@withContext errorResult(
+            fileName,
+            "APK_READ_ERROR",
+            Verdict.ERROR,
+        )
+        scanApkSnapshot(fileName, bytes)
+    }
+
+    /** Inspect exactly the bytes that were read from the selected document. */
+    private suspend fun scanApkSnapshot(
+        fileName: String,
+        bytes: ByteArray,
+    ): SecurityScanResult {
+        val inspection = apkInspector.inspect(bytes, fileName)
         if (inspection.error != null) {
             val verdict = if (inspection.error == "APK_FILE_TOO_LARGE") {
                 Verdict.DEFERRED
             } else {
                 Verdict.ERROR
             }
-            return@withContext errorResult(fileName, inspection.error, verdict)
+            return errorResult(fileName, inspection.error, verdict)
         }
 
         val baseReport = saqrAgent.process(
@@ -252,11 +344,11 @@ class SecurityReviewRepository @Inject constructor(
                     if (hasStaticIndicators) "APK_STATIC_INDICATORS_REVIEW" else ""
                 ).filter { it.isNotBlank() }.distinct(),
         )
-        val metadata = if (inspection.structureValid) readPackageMetadata(uri) else null
+        val metadata = if (inspection.structureValid) readPackageMetadata(bytes) else null
         val reviews = metadata?.requestedPermissions?.map {
             PermissionReviewPolicy.review(it, AppCategory.UNDEFINED)
         }.orEmpty()
-        SecurityScanResult(
+        return SecurityScanResult(
             kind = ScanKind.APK,
             subject = fileName,
             report = report,
@@ -266,9 +358,101 @@ class SecurityReviewRepository @Inject constructor(
         )
     }
 
+    private fun sampledApkResult(parts: ApkScanParts): SecurityScanResult = SecurityScanResult(
+        kind = ScanKind.APK,
+        subject = parts.fileName,
+        report = AgentReport(
+            agentId = AgentId.SAQR,
+            verdict = Verdict.DEFERRED,
+            action = "REVIEW",
+            confidence = 0.35f,
+            evidence = listOf("APK_SAMPLED_LOCAL_PARTS", "APK_STATIC_EXECUTION_REQUIRED"),
+        ),
+        details = listOf(
+            ScanDetail(text(R.string.detail_file_size), context.getString(R.string.detail_bytes, parts.sizeBytes)),
+            ScanDetail(text(R.string.detail_sha256), parts.sha256),
+            ScanDetail(text(R.string.detail_zip_entries), parts.entryCount.toString()),
+            ScanDetail(text(R.string.detail_apk_scope), text(R.string.detail_apk_static_scope)),
+        ),
+    )
+
     suspend fun scanInstalledApps() = androidScanner.scanInstalledApps()
 
     fun openAppSettings(packageName: String) = androidScanner.openAppSettings(packageName)
+
+    private fun serverResult(
+        local: SecurityScanResult,
+        brain: ShieldBrainResult,
+    ): SecurityScanResult {
+        val brainVerdict = brain.toAppVerdict()
+        // A server result adds evidence; it must never downgrade a stronger
+        // local or server finding to a deferred/safe-looking result.
+        val verdict = when {
+            local.report.verdict == Verdict.MALICIOUS || brainVerdict == Verdict.MALICIOUS -> Verdict.MALICIOUS
+            local.report.verdict == Verdict.ERROR || brainVerdict == Verdict.ERROR -> Verdict.ERROR
+            local.report.verdict == Verdict.SUSPICIOUS || brainVerdict == Verdict.SUSPICIOUS -> Verdict.SUSPICIOUS
+            else -> Verdict.DEFERRED
+        }
+        val analysis = ServerBrainAnalysis(
+            reportId = brain.reportId,
+            findings = brain.findings.map {
+                ScanDetail(it.key, "${it.verdict}: ${it.detail} (${it.source})")
+            },
+            recommendations = brain.recommendations.flatMap {
+                listOf(ScanDetail("ar", it.ar), ScanDetail("en", it.en))
+            },
+            network = brain.meta?.optJSONObject("network")?.let {
+                ScanDetail("network", it.toString())
+            },
+            sha256 = brain.sha256,
+            size = brain.size,
+            scope = brain.meta?.optString("scope")?.takeIf { value -> value.isNotBlank() }
+                ?: if (brain.sampled) "client-sampled-apk" else null,
+        )
+        return local.copy(
+            subject = brain.subject.ifBlank { local.subject },
+            report = local.report.copy(
+                verdict = verdict,
+                severity = maxOf(local.report.severity, brain.toAppSeverity()),
+                action = if (verdict == Verdict.MALICIOUS) "WARN" else "REVIEW",
+                confidence = 0.5f,
+                evidence = (
+                    local.report.evidence + listOf("SERVER_BRAIN_RESULT") +
+                        listOfNotNull(
+                            if (brain.sampled) "APK_SAMPLED_RESULT" else null,
+                            if (brain.partial) "APK_PARTIAL_RESULT" else null,
+                        ) + brain.findings.map { it.key }
+                    ).distinct(),
+            ),
+            source = ScanSource.SERVER_BRAIN,
+            externalAnalysis = null,
+            serverAnalysis = analysis,
+        )
+    }
+
+    private fun serverErrorResult(
+        local: SecurityScanResult,
+        code: String,
+    ): SecurityScanResult {
+        val preserved = when (local.report.verdict) {
+            Verdict.MALICIOUS, Verdict.SUSPICIOUS, Verdict.ERROR -> local.report.verdict
+            else -> Verdict.DEFERRED
+        }
+        return local.copy(
+            report = local.report.copy(
+                verdict = preserved,
+                action = "REVIEW",
+                evidence = (local.report.evidence + code + "SERVER_BRAIN_INCOMPLETE").distinct(),
+            ),
+            source = ScanSource.SERVER_BRAIN,
+            externalAnalysis = null,
+            serverAnalysis = ServerBrainAnalysis(
+                reportId = "",
+                status = "error",
+                error = code,
+            ),
+        )
+    }
 
     private fun externalConsentResult(
         local: SecurityScanResult,
@@ -360,7 +544,10 @@ class SecurityReviewRepository @Inject constructor(
         )
     }
 
-    private fun readApkBytes(uri: Uri): ApkBytesRead {
+    private fun readApkBytes(
+        uri: Uri,
+        maxBytes: Long = ApkInspector.DEFAULT_MAX_BYTES,
+    ): ApkBytesRead {
         val input = try {
             context.contentResolver.openInputStream(uri)
         } catch (_: Exception) {
@@ -369,7 +556,7 @@ class SecurityReviewRepository @Inject constructor(
         return input.use { source ->
             val output = ByteArrayOutputStream()
             try {
-                if (!copyLimited(source, output, ApkInspector.DEFAULT_MAX_BYTES)) {
+                if (!copyLimited(source, output, maxBytes)) {
                     ApkBytesRead(error = "APK_FILE_TOO_LARGE")
                 } else {
                     ApkBytesRead(bytes = output.toByteArray())
@@ -570,19 +757,14 @@ class SecurityReviewRepository @Inject constructor(
     }
 
     @Suppress("DEPRECATION")
-    private fun readPackageMetadata(uri: Uri): ApkPackageMetadata? {
+    private fun readPackageMetadata(bytes: ByteArray): ApkPackageMetadata? {
         val temporary = try {
             File.createTempFile("dooz-inspect-", ".apk", context.cacheDir)
         } catch (_: Exception) {
             return null
         }
         try {
-            val input = context.contentResolver.openInputStream(uri) ?: return null
-            input.use { source ->
-                temporary.outputStream().use { target ->
-                    if (!copyLimited(source, target, ApkInspector.DEFAULT_MAX_BYTES)) return null
-                }
-            }
+            temporary.outputStream().use { it.write(bytes) }
             val signatureFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 PackageManager.GET_SIGNING_CERTIFICATES
             } else {

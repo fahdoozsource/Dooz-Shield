@@ -222,5 +222,6 @@
   "checks.present": "Present",
   "checks.missing": "Missing",
   "checks.apk_scope": "APK check scope",
-  "checks.apk_scope_value": "Structure and hash checked locally; the file was not executed and no malware database was searched."
+  "checks.apk_scope_value": "Structure and hash checked locally; the file was not executed and no malware database was searched.",
+  "server_brain_link": "Server brain"
 }

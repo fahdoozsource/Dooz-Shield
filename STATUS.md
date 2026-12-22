@@ -2,9 +2,19 @@
 
 Date: 2026-12-20  
 Branch: `arena/e9e0e656-dooz-shield`  
-Pull request: [#6](https://github.com/fahdoozsource/Dooz-Shield/pull/6) — see the PR for the current head and checks.
+Pull request: [#7](https://github.com/fahdoozsource/Dooz-Shield/pull/7) — see the PR for the current head and checks.
 
-## Current phase: hybrid local and isolated external review
+## Current phase: bounded APK and version/update integration
+
+The current branch adds a bilingual `/shield` page linked from the reference website, bounded `/api/shield/*` routes, sanitized report metadata, conservative URL/file review, optional public-feed research, `/api/version`, and an Android **Website server brain** client. Server and local/external evidence remain separate. The Android server-APK flow streams the selected document once and uploads only bounded manifest/DEX/certificate samples plus the locally computed full-file hash; it does not retain, upload, or execute the complete APK.
+
+Update and threat metadata use an explicit user-supplied `baseUrl`; there is no hard-coded brain host or network request for an empty endpoint. Update checks are throttled and daily refresh is available after endpoint configuration. APK parts are capped at 1,500 entry names, a 2 MiB manifest, two 1.5 MiB DEX samples, and two 128 KiB certificate samples.
+
+The reference server also blocks direct static access to `tmp/` and the persisted shield data directory. Local validation for this integration passes `npm run check`, `npm test` (42/42), `npm run check:android` (339 strings × 3 locales), `npm run i18n:validate` (225 keys × 3 locales), Python companion tests (4/4), and `git diff --check`. CI status for the current integration is tracked on PR #7; the older results below are historical.
+
+The main `dooz-fix-phone` website is a separate repository and has not been modified or deployed by this branch. Deployment needs a persistent production store, credentials, and the mounting/cron configuration in `docs/server-brain-integration.md`. Live network probes, real research runs, and a live end-to-end APK upload to a deployed server have not been performed.
+
+## Historical phase: hybrid local and isolated external review
 
 The native app has separate Home, Scan, and Apps sections. Link/APK tools and installed-app review do not crowd the main screen.
 
@@ -19,9 +29,9 @@ On-device behavioral APK execution remains separate from the phone app. `tools/i
 
 This is still a development build, not a complete antivirus or anti-hacking product. It does not automatically block viruses, intercept downloads, revoke permissions, delete other apps' files, or guarantee prevention of data theft.
 
-## Verified native validation
+## Verified native validation (prior hybrid baseline)
 
-- PR #6 CI is the source of truth for the current head. The hybrid implementation at `6c183f1` passed CI run [50693177275](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693177275), including `verify` and `android`; its separate emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) also passed.
+- The historical hybrid implementation at `6c183f1` passed CI run [50693177275](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693177275), including `verify` and `android`; its separate emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) also passed. These runs do not validate the later server-brain commits.
 - The Android job passed 34 JVM tests, including provider parsing, consent, and loopback-only link/APK HTTP-flow tests, and assembled and inspected the debug and instrumentation APKs. Build annotations are nondeterministic; use the current run's annotations for artifact size and SHA-256.
 - Emulator run [50693172795](https://github.com/fahdoozsource/Dooz-Shield/actions/runs/50693172795) passed 8 API 35 instrumentation tests, including visible-app review and network-consent behavior.
 - Local checks passed: `npm run check`, `npm test` (23/23), `npm run check:android` (308 strings across English, Arabic, and Egyptian Arabic), and `npm run i18n:validate` (224 keys across three locales and 31 UI hooks).
@@ -39,6 +49,9 @@ This is still a development build, not a complete antivirus or anti-hacking prod
 
 ## Pending / not yet verified
 
+- Deployment to the main `dooz-fix-phone` website with a persistent store and scheduled researcher configuration.
+- A live end-to-end sampled APK request to a deployed server, including cap/truncation behavior and confirmation that the full APK is not retained or uploaded.
+- Real-device update/threat refresh and offline behavior after explicitly configuring a server endpoint.
 - A live, consent-based VirusTotal test with a user-supplied key and a benign test link/APK, checking the actual returned engine and behavior fields.
 - Physical-device installation and visual testing of navigation, Arabic RTL, English LTR, document picking, external consent/key handling, and opening app settings.
 - Real-device permission revocation, offline behavior, battery/thermal behavior, signature rejection, and screen-off behavior.

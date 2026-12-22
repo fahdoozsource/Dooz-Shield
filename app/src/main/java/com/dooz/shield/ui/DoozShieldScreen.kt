@@ -1,5 +1,8 @@
 package com.dooz.shield.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -59,11 +63,15 @@ import com.dooz.shield.common.PermissionReview
 import com.dooz.shield.common.SecurityScanResult
 import com.dooz.shield.common.ScanKind
 import com.dooz.shield.common.ScanSource
+import com.dooz.shield.common.ServerBrainAnalysis
 import com.dooz.shield.common.Verdict
 import com.dooz.shield.security.AppCategory
 import com.dooz.shield.security.ExternalAnalysisPolicy
 import com.dooz.shield.security.ExternalErrorPolicy
 import com.dooz.shield.security.PermissionReviewPolicy
+import com.dooz.shield.security.ShieldBrainThreat
+import com.dooz.shield.security.ShieldUpdateSnapshot
+import java.util.Locale
 
 private enum class ShieldTab {
     HOME,
@@ -78,25 +86,41 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
     val appScan by viewModel.appScan.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val error by viewModel.error.collectAsState()
+    val update by viewModel.update.collectAsState()
+    val threats by viewModel.threats.collectAsState()
+    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(ShieldTab.HOME) }
     var link by rememberSaveable { mutableStateOf("") }
     var networkConsent by rememberSaveable { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf("") }
     var externalConsent by rememberSaveable { mutableStateOf(false) }
     var externalApk by remember { mutableStateOf(false) }
+    var serverBaseUrl by rememberSaveable { mutableStateOf("") }
+    var serverApiKey by remember { mutableStateOf("") }
+    var serverConsent by rememberSaveable { mutableStateOf(false) }
+    var serverProbeConsent by rememberSaveable { mutableStateOf(false) }
+    var serverApk by remember { mutableStateOf(false) }
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri ->
             if (uri != null) {
-                if (externalApk) {
-                    viewModel.scanApkExternal(uri, apiKey, externalConsent)
-                    apiKey = ""
-                    externalConsent = false
-                } else {
-                    viewModel.scanApk(uri)
+                when {
+                    serverApk -> {
+                        viewModel.scanApkServer(uri, serverBaseUrl, serverApiKey)
+                        serverApiKey = ""
+                        serverConsent = false
+                        serverProbeConsent = false
+                    }
+                    externalApk -> {
+                        viewModel.scanApkExternal(uri, apiKey, externalConsent)
+                        apiKey = ""
+                        externalConsent = false
+                    }
+                    else -> viewModel.scanApk(uri)
                 }
             }
             externalApk = false
+            serverApk = false
         },
     )
 
@@ -162,8 +186,25 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
         when (selectedTab) {
             ShieldTab.HOME -> HomeContent(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
+                update = update,
+                threats = threats,
+                serverBaseUrl = serverBaseUrl,
                 onOpenScan = { selectedTab = ShieldTab.SCAN },
                 onOpenApps = { selectedTab = ShieldTab.APPS },
+                onDownload = { url ->
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                },
+                onDismissUpdate = viewModel::dismissUpdate,
+                onRefreshUpdates = { baseUrl ->
+                    viewModel.configureServer(baseUrl)
+                    viewModel.refreshServerMetadata(baseUrl)
+                },
+                onRefreshThreats = { baseUrl ->
+                    viewModel.configureServer(baseUrl)
+                    viewModel.refreshThreats(baseUrl)
+                },
             )
             ShieldTab.SCAN -> ScanContent(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -177,6 +218,7 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 onCheckLink = { viewModel.checkLink(link, networkConsent) },
                 onChooseApk = {
                     externalApk = false
+                    serverApk = false
                     apkPicker.launch(
                         arrayOf(
                             "application/vnd.android.package-archive",
@@ -195,6 +237,40 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
                 },
                 onChooseApkExternal = {
                     externalApk = true
+                    serverApk = false
+                    apkPicker.launch(
+                        arrayOf(
+                            "application/vnd.android.package-archive",
+                            "application/octet-stream",
+                        ),
+                    )
+                },
+                serverBaseUrl = serverBaseUrl,
+                serverApiKey = serverApiKey,
+                serverConsent = serverConsent,
+                serverProbeConsent = serverProbeConsent,
+                onServerBaseUrlChange = {
+                    serverBaseUrl = it
+                    viewModel.configureServer(it)
+                },
+                onServerApiKeyChange = { serverApiKey = it },
+                onServerConsentChange = { serverConsent = it },
+                onServerProbeConsentChange = { serverProbeConsent = it },
+                onCheckLinkServer = {
+                    viewModel.checkLinkServer(
+                        link,
+                        serverBaseUrl,
+                        serverApiKey,
+                        serverProbeConsent,
+                        serverConsent,
+                    )
+                    serverApiKey = ""
+                    serverConsent = false
+                    serverProbeConsent = false
+                },
+                onChooseApkServer = {
+                    serverApk = true
+                    externalApk = false
                     apkPicker.launch(
                         arrayOf(
                             "application/vnd.android.package-archive",
@@ -217,8 +293,15 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
 @Composable
 private fun HomeContent(
     modifier: Modifier,
+    update: ShieldUpdateSnapshot,
+    threats: List<ShieldBrainThreat>,
+    serverBaseUrl: String,
     onOpenScan: () -> Unit,
     onOpenApps: () -> Unit,
+    onDownload: (String) -> Unit,
+    onDismissUpdate: () -> Unit,
+    onRefreshUpdates: (String) -> Unit,
+    onRefreshThreats: (String) -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -226,6 +309,22 @@ private fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { HeroCard() }
+        item {
+            UpdateCard(
+                update = update,
+                onDownload = onDownload,
+                onDismiss = onDismissUpdate,
+                canRefresh = serverBaseUrl.isNotBlank(),
+                onRefresh = { onRefreshUpdates(serverBaseUrl) },
+            )
+        }
+        item {
+            ThreatsCard(
+                threats = threats,
+                canRefresh = serverBaseUrl.isNotBlank(),
+                onRefresh = { onRefreshThreats(serverBaseUrl) },
+            )
+        }
         item {
             SectionCard(
                 title = stringResource(R.string.home_actions_title),
@@ -261,6 +360,16 @@ private fun ScanContent(
     onExternalConsentChange: (Boolean) -> Unit,
     onCheckLinkExternal: () -> Unit,
     onChooseApkExternal: () -> Unit,
+    serverBaseUrl: String,
+    serverApiKey: String,
+    serverConsent: Boolean,
+    serverProbeConsent: Boolean,
+    onServerBaseUrlChange: (String) -> Unit,
+    onServerApiKeyChange: (String) -> Unit,
+    onServerConsentChange: (Boolean) -> Unit,
+    onServerProbeConsentChange: (Boolean) -> Unit,
+    onCheckLinkServer: () -> Unit,
+    onChooseApkServer: () -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -280,7 +389,7 @@ private fun ScanContent(
                 networkConsent = networkConsent,
                 busy = busy,
                 result = results.firstOrNull {
-                    it.kind == ScanKind.LINK && it.externalAnalysis == null
+                    it.kind == ScanKind.LINK && it.externalAnalysis == null && it.serverAnalysis == null
                 },
                 onLinkChange = onLinkChange,
                 onNetworkConsentChange = onNetworkConsentChange,
@@ -291,7 +400,7 @@ private fun ScanContent(
             ApkCard(
                 busy = busy,
                 result = results.firstOrNull {
-                    it.kind == ScanKind.APK && it.externalAnalysis == null
+                    it.kind == ScanKind.APK && it.externalAnalysis == null && it.serverAnalysis == null
                 },
                 onChooseApk = onChooseApk,
             )
@@ -300,10 +409,10 @@ private fun ScanContent(
             ExternalScanCard(
                 link = link,
                 linkResult = results.firstOrNull {
-                    it.kind == ScanKind.LINK && it.externalAnalysis != null
+                    it.kind == ScanKind.LINK && it.externalAnalysis != null && it.serverAnalysis == null
                 },
                 apkResult = results.firstOrNull {
-                    it.kind == ScanKind.APK && it.externalAnalysis != null
+                    it.kind == ScanKind.APK && it.externalAnalysis != null && it.serverAnalysis == null
                 },
                 apiKey = apiKey,
                 externalConsent = externalConsent,
@@ -312,6 +421,28 @@ private fun ScanContent(
                 onExternalConsentChange = onExternalConsentChange,
                 onCheckLinkExternal = onCheckLinkExternal,
                 onChooseApkExternal = onChooseApkExternal,
+            )
+        }
+        item {
+            ServerBrainCard(
+                link = link,
+                linkResult = results.firstOrNull {
+                    it.kind == ScanKind.LINK && it.serverAnalysis != null
+                },
+                apkResult = results.firstOrNull {
+                    it.kind == ScanKind.APK && it.serverAnalysis != null
+                },
+                baseUrl = serverBaseUrl,
+                apiKey = serverApiKey,
+                consent = serverConsent,
+                probeConsent = serverProbeConsent,
+                busy = busy,
+                onBaseUrlChange = onServerBaseUrlChange,
+                onApiKeyChange = onServerApiKeyChange,
+                onConsentChange = onServerConsentChange,
+                onProbeConsentChange = onServerProbeConsentChange,
+                onCheckLink = onCheckLinkServer,
+                onChooseApk = onChooseApkServer,
             )
         }
         item { LimitationsCard() }
@@ -345,6 +476,77 @@ private fun AppsContent(
             }
         }
         item { LimitationsCard() }
+    }
+}
+
+@Composable
+private fun UpdateCard(
+    update: ShieldUpdateSnapshot,
+    onDownload: (String) -> Unit,
+    onDismiss: () -> Unit,
+    canRefresh: Boolean,
+    onRefresh: () -> Unit,
+) {
+    val arabic = Locale.getDefault().language == "ar"
+    val notes = if (arabic) update.brainNotesAr else update.brainNotesEn
+    if (!update.updateAvailable && notes.isEmpty() && !canRefresh) return
+    SectionCard(
+        title = stringResource(R.string.update_available_title),
+        description = stringResource(R.string.update_available_description),
+    ) {
+        TextButton(
+            onClick = onRefresh,
+            enabled = canRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.update_refresh))
+        }
+        if (update.updateAvailable) {
+            Text(stringResource(R.string.update_version_format, update.appVersion))
+            Button(onClick = { onDownload(update.apkUrl) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.update_download))
+            }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.update_dismiss)) }
+        }
+        if (notes.isNotEmpty()) {
+            Text(stringResource(R.string.update_brain_notes), fontWeight = FontWeight.Bold)
+            notes.forEach { note -> Text(note, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun ThreatsCard(
+    threats: List<ShieldBrainThreat>,
+    canRefresh: Boolean,
+    onRefresh: () -> Unit,
+) {
+    val arabic = Locale.getDefault().language == "ar"
+    SectionCard(
+        title = stringResource(R.string.threats_title),
+        description = stringResource(R.string.threats_description),
+    ) {
+        OutlinedButton(
+            onClick = onRefresh,
+            enabled = canRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.threats_refresh))
+        }
+        if (threats.isEmpty()) {
+            Text(stringResource(R.string.threats_empty), style = MaterialTheme.typography.bodySmall)
+        } else {
+            threats.take(5).forEach { threat ->
+                val title = if (arabic) threat.titleAr.ifBlank { threat.title } else threat.titleEn.ifBlank { threat.title }
+                val what = if (arabic) threat.whatAr.ifBlank { threat.what } else threat.whatEn.ifBlank { threat.what }
+                val defense = if (arabic) threat.defenseAr.ifBlank { threat.defense } else threat.defenseEn.ifBlank { threat.defense }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, fontWeight = FontWeight.Bold)
+                    if (what.isNotBlank()) Text(what, style = MaterialTheme.typography.bodySmall)
+                    if (defense.isNotBlank()) Text(defense, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 
@@ -553,6 +755,156 @@ private fun ExternalScanCard(
         }
         linkResult?.let { ScanResultCard(it, includeLocal = false) }
         apkResult?.let { ScanResultCard(it, includeLocal = false) }
+    }
+}
+
+@Composable
+private fun ServerBrainCard(
+    link: String,
+    linkResult: SecurityScanResult?,
+    apkResult: SecurityScanResult?,
+    baseUrl: String,
+    apiKey: String,
+    consent: Boolean,
+    probeConsent: Boolean,
+    busy: Boolean,
+    onBaseUrlChange: (String) -> Unit,
+    onApiKeyChange: (String) -> Unit,
+    onConsentChange: (Boolean) -> Unit,
+    onProbeConsentChange: (Boolean) -> Unit,
+    onCheckLink: () -> Unit,
+    onChooseApk: () -> Unit,
+) {
+    SectionCard(
+        title = stringResource(R.string.server_brain_title),
+        description = stringResource(R.string.server_brain_description),
+    ) {
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = onBaseUrlChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.server_brain_base_url)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = onApiKeyChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.server_brain_app_key)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(checked = consent, onCheckedChange = onConsentChange)
+            Text(
+                stringResource(R.string.server_brain_consent),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(checked = probeConsent, onCheckedChange = onProbeConsentChange)
+            Text(
+                stringResource(R.string.server_brain_probe_consent),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            stringResource(R.string.server_brain_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            onClick = onCheckLink,
+            enabled = !busy && link.isNotBlank() && baseUrl.isNotBlank() && consent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (busy) stringResource(R.string.action_working) else stringResource(R.string.server_brain_scan_link))
+        }
+        OutlinedButton(
+            onClick = onChooseApk,
+            enabled = !busy && baseUrl.isNotBlank() && consent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.server_brain_scan_apk))
+        }
+        linkResult?.let { ScanResultCard(it, includeLocal = false) }
+        apkResult?.let { ScanResultCard(it, includeLocal = false) }
+    }
+}
+
+@Composable
+private fun ServerBrainSection(
+    analysis: ServerBrainAnalysis,
+    resultKey: String,
+) {
+    var showFindings by rememberSaveable("$resultKey:server-findings") { mutableStateOf(false) }
+    var showRecommendations by rememberSaveable("$resultKey:server-recommendations") { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            stringResource(R.string.server_brain_result_heading),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        if (analysis.reportId.isNotBlank()) {
+            Text(
+                stringResource(R.string.server_brain_report_format, analysis.reportId),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        analysis.scope?.let {
+            Text(stringResource(R.string.server_brain_scope_format, it), style = MaterialTheme.typography.bodySmall)
+        }
+        analysis.sha256?.let {
+            Text(stringResource(R.string.server_brain_sha_format, it), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+        analysis.size?.let {
+            Text(stringResource(R.string.server_brain_size_format, it), style = MaterialTheme.typography.bodySmall)
+        }
+        analysis.network?.let {
+            Text(stringResource(R.string.server_brain_network_format, it.value), style = MaterialTheme.typography.bodySmall)
+        }
+        analysis.error?.let {
+            Text(
+                stringResource(R.string.server_brain_error_format, it),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (analysis.findings.isNotEmpty()) {
+            TextButton(onClick = { showFindings = !showFindings }, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (showFindings) stringResource(R.string.server_brain_hide_findings)
+                    else stringResource(R.string.server_brain_show_findings, analysis.findings.size),
+                )
+            }
+            if (showFindings) {
+                analysis.findings.forEach { finding ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(finding.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text(finding.value, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        if (analysis.recommendations.isNotEmpty()) {
+            TextButton(
+                onClick = { showRecommendations = !showRecommendations },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.server_brain_recommendations))
+            }
+            if (showRecommendations) {
+                analysis.recommendations.forEach { recommendation ->
+                    Text("${recommendation.label}: ${recommendation.value}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 
@@ -795,6 +1147,7 @@ private fun ScanResultCard(
                         stringResource(R.string.scan_source_external_provider)
                     ScanSource.EXTERNAL_SANDBOX -> stringResource(R.string.scan_source_external)
                     ScanSource.ADB_EMULATOR -> stringResource(R.string.scan_source_adb)
+                    ScanSource.SERVER_BRAIN -> stringResource(R.string.scan_source_server_brain)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
@@ -809,7 +1162,10 @@ private fun ScanResultCard(
             result.externalAnalysis?.let { analysis ->
                 ExternalAnalysisSection(analysis, resultKey)
             }
-            if (includeLocal && result.externalAnalysis != null) {
+            result.serverAnalysis?.let { analysis ->
+                ServerBrainSection(analysis, resultKey)
+            }
+            if (includeLocal && (result.externalAnalysis != null || result.serverAnalysis != null)) {
                 Text(
                     stringResource(R.string.local_details_heading),
                     style = MaterialTheme.typography.labelLarge,
@@ -1165,6 +1521,7 @@ private fun resultHeadline(result: SecurityScanResult): String {
     val evidence = result.report.evidence
     val analysis = result.externalAnalysis
     return when {
+        result.serverAnalysis != null -> verdictLabel(result.report.verdict)
         result.kind == ScanKind.LINK && evidence.contains("INVALID_LINK_SYNTAX") ->
             stringResource(R.string.result_link_invalid)
         result.kind == ScanKind.APK && evidence.contains("INVALID_APK_STRUCTURE") ->

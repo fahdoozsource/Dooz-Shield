@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07111f" />
+    <meta name="description" content="Dooz Shield server-side link and file review" />
+    <title>Dooz Shield · Server review</title>
+    <link rel="stylesheet" href="./shield.css" />
+    <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Dooz Shield home">🛡️ <span>Dooz Shield</span></a>
+      <div class="actions">
+        <span id="service-status" class="status" data-i18n="checking">checking…</span>
+        <button id="language" class="secondary" type="button">عربي</button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <p class="eyebrow" data-i18n="eyebrow"></p>
+        <h1 data-i18n="title"></h1>
+        <p data-i18n="intro"></p>
+        <p class="notice" data-i18n="notice"></p>
+      </section>
+
+      <section class="grid" aria-label="Scanners">
+        <article class="card">
+          <h2 data-i18n="urlTitle"></h2>
+          <p data-i18n="urlDescription"></p>
+          <label for="url" data-i18n="urlLabel"></label>
+          <input id="url" type="url" inputmode="url" placeholder="https://example.com" />
+          <label class="consent"><input id="network-consent" type="checkbox" /> <span data-i18n="networkConsent"></span></label>
+          <button id="scan-url" class="primary" type="button" data-i18n="scanUrl"></button>
+        </article>
+        <article class="card">
+          <h2 data-i18n="fileTitle"></h2>
+          <p data-i18n="fileDescription"></p>
+          <label for="file" data-i18n="fileLabel"></label>
+          <input id="file" type="file" accept=".apk,.zip,application/vnd.android.package-archive,application/zip" />
+          <p class="small" data-i18n="fileLimit"></p>
+          <button id="scan-file" class="primary" type="button" data-i18n="scanFile"></button>
+        </article>
+      </section>
+
+      <section class="card result-card" aria-live="polite">
+        <h2 data-i18n="resultTitle"></h2>
+        <div id="result" class="muted" data-i18n="resultEmpty"></div>
+      </section>
+
+      <div class="grid lower">
+        <section class="card">
+          <div class="section-title"><h2 data-i18n="historyTitle"></h2><button id="refresh-history" class="secondary" type="button" data-i18n="refresh"></button></div>
+          <div id="history" class="muted" data-i18n="historyEmpty"></div>
+        </section>
+        <section class="card">
+          <h2 data-i18n="threatsTitle"></h2>
+          <div id="threats" class="muted" data-i18n="threatsEmpty"></div>
+        </section>
+      </div>
+      <section class="card">
+        <h2 data-i18n="protectionTitle"></h2>
+        <label for="app-key" data-i18n="appKey"></label>
+        <input id="app-key" type="password" autocomplete="off" />
+        <p class="small" data-i18n="appKeyNote"></p>
+        <div id="protection" class="muted"></div>
+      </section>
+    </main>
+    <footer><a href="/" data-i18n="home"></a><span> · </span><span data-i18n="footer"></span></footer>
+    <script type="module" src="./shield.js"></script>
+  </body>
+</html>
