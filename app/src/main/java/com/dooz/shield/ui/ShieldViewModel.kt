@@ -5,9 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dooz.shield.common.AppPermissionScan
 import com.dooz.shield.common.SecurityScanResult
+import com.dooz.shield.security.DoozShieldBrainClient
 import com.dooz.shield.security.SecurityReviewRepository
+import com.dooz.shield.security.ShieldBrainClient
+import com.dooz.shield.security.ShieldBrainThreat
+import com.dooz.shield.security.ShieldUpdateChecker
+import com.dooz.shield.security.ShieldUpdateSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -17,6 +23,8 @@ import javax.inject.Inject
 @HiltViewModel
 class ShieldViewModel @Inject constructor(
     private val repository: SecurityReviewRepository,
+    private val updateChecker: ShieldUpdateChecker,
+    private val shieldBrainClient: ShieldBrainClient = DoozShieldBrainClient(),
 ) : ViewModel() {
     private val _results = MutableStateFlow<List<SecurityScanResult>>(emptyList())
     val results: StateFlow<List<SecurityScanResult>> = _results
@@ -29,6 +37,55 @@ class ShieldViewModel @Inject constructor(
 
     private val _error = MutableStateFlow(false)
     val error: StateFlow<Boolean> = _error
+
+    private val _update = MutableStateFlow(ShieldUpdateSnapshot())
+    val update: StateFlow<ShieldUpdateSnapshot> = _update
+
+    private val _threats = MutableStateFlow<List<ShieldBrainThreat>>(emptyList())
+    val threats: StateFlow<List<ShieldBrainThreat>> = _threats
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                try {
+                    _update.value = updateChecker.check()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Update checks are best-effort and silent offline.
+                }
+                delay(ShieldUpdateChecker.ONE_DAY_MS)
+                // Refresh status/rules and the localized threat table daily.
+                refreshThreats()
+            }
+        }
+        refreshThreats()
+    }
+
+    fun dismissUpdate() {
+        viewModelScope.launch {
+            try {
+                _update.value = updateChecker.dismiss()
+            } catch (_: Exception) {
+                // A failed preference write must not interrupt the UI.
+            }
+        }
+    }
+
+    fun refreshThreats() {
+        viewModelScope.launch {
+            try {
+                // Status triggers the server's 24-hour research/rules refresh;
+                // threats are fetched separately for the localized table.
+                shieldBrainClient.fetchStatus()
+                _threats.value = shieldBrainClient.fetchThreats()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _threats.value = emptyList()
+            }
+        }
+    }
 
     fun checkLink(value: String, inspectNetwork: Boolean = false) {
         val url = value.trim()

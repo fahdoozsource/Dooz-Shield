@@ -193,6 +193,55 @@ test('static file policy keeps temporary shield metadata private', () => {
   assert.equal(isPrivateStaticFile(root, path.join(root, 'tmp-public', 'index.html'), data), false);
 });
 
+test('existing service exposes sampled APK and version routes without changing old routes', async () => {
+  const store = new MemoryShieldStore();
+  const service = new ShieldService({
+    store,
+    versionOptions: {
+      fetchImpl: async () => new Response(JSON.stringify({
+        brain: { version: '2.1.0', updated_at: '2026-12-21', notes_ar: ['تحديث'], notes_en: ['Update'] },
+        app: {
+          version: 'v2.0.0', publishedAt: '2026-12-20T00:00:00Z', notes: 'Release',
+          apkUrl: 'https://github.com/fahdoozsource/app-fix-phone/releases/download/apk-latest/app-debug.apk',
+        },
+      }), { status: 200 }),
+    },
+  });
+  await service.init();
+  const version = await service.handle(request('/api/version'));
+  assert.equal(version.status, 200);
+  assert.equal((await version.json()).app.version, 'v2.0.0');
+  const scanned = await service.handle(request('/api/shield/scan-apk', {
+    method: 'POST',
+    body: {
+      name: 'large.apk', size: 20 * 1024 * 1024, sha256: 'a'.repeat(64),
+      entries: ['AndroidManifest.xml'], entryCount: 1,
+    },
+  }));
+  assert.equal(scanned.status, 200);
+  const result = await scanned.json();
+  assert.equal(result.verdict, 'suspicious');
+  assert.equal(result.meta.sampled, true);
+  assert.equal(result.meta.partial, true);
+});
+
+test('worker guards owner routes with X-Owner-Key before route handling', async () => {
+  const worker = createShieldWorker();
+  const env = { OWNERCUSTOM_KEY: 'owner-secret', APP_API_KEY: 'app-secret' };
+  const denied = await worker.fetch(request('/api/shield/audit'), env);
+  assert.equal(denied.status, 401);
+  const wrongHeader = await worker.fetch(request('/api/shield/audit', {
+    headers: { 'X-App-Key': 'owner-secret' },
+  }), env);
+  assert.equal(wrongHeader.status, 401);
+  const allowed = await worker.fetch(request('/api/shield/audit', {
+    headers: { 'X-Owner-Key': 'owner-secret' },
+  }), env);
+  assert.equal(allowed.status, 200);
+  const researchDenied = await worker.fetch(request('/api/shield/research', { method: 'POST' }), env);
+  assert.equal(researchDenied.status, 401);
+});
+
 test('shield page and main-page gateway are present', async () => {
   const page = await readFile(new URL('../../platform/shared/ui/shield/index.html', import.meta.url), 'utf8');
   const script = await readFile(new URL('../../platform/shared/ui/shield/shield.js', import.meta.url), 'utf8');

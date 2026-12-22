@@ -32,8 +32,8 @@ try {
 }
 const shieldService = new ShieldService({
   store: shieldStore,
-  appKey: process.env.DOOZ_SHIELD_APP_KEY || '',
-  ownerKey: process.env.DOOZ_SHIELD_OWNER_KEY || '',
+  appKey: process.env.APP_API_KEY || process.env.VITE_APP_KEY || process.env.DOOZ_SHIELD_APP_KEY || '',
+  ownerKey: process.env.OWNERCUSTOM_KEY || process.env.DOOZ_SHIELD_OWNER_KEY || '',
   allowLiveProbe: process.env.DOOZ_SHIELD_ALLOW_LIVE_PROBE === 'true',
   fetchImpl: globalThis.fetch,
 });
@@ -79,7 +79,7 @@ async function sendWebResponse(response, webResponse) {
 const server = createServer(async (request, response) => {
   try {
     const requestUrl = new URL(request.url ?? '/', 'http://dooz.local');
-    if (requestUrl.pathname.startsWith('/api/shield/')) {
+    if (requestUrl.pathname.startsWith('/api/shield/') || requestUrl.pathname === '/api/version') {
       let body;
       try {
         body = await readNodeBody(request);

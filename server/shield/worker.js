@@ -1,4 +1,6 @@
 import { ShieldService } from './routes.js';
+import { isOwnerRequest } from './owner.js';
+import { jsonResponse } from './contract.js';
 
 /**
  * Optional Cloudflare Worker adapter. The main site can mount this handler beside
@@ -15,8 +17,9 @@ export function createShieldWorker(options = {}) {
     if (!service) {
       service = new ShieldService({
         ...options,
-        appKey: options.appKey ?? env.DOOZ_SHIELD_APP_KEY ?? '',
-        ownerKey: options.ownerKey ?? env.DOOZ_SHIELD_OWNER_KEY ?? '',
+        env,
+        appKey: options.appKey ?? env.APP_API_KEY ?? env.VITE_APP_KEY ?? env.DOOZ_SHIELD_APP_KEY ?? '',
+        ownerKey: options.ownerKey ?? env.OWNERCUSTOM_KEY ?? env.DOOZ_SHIELD_OWNER_KEY ?? '',
         allowLiveProbe: options.allowLiveProbe ?? (env.DOOZ_SHIELD_ALLOW_LIVE_PROBE === 'true'),
       });
     }
@@ -35,6 +38,15 @@ export function createShieldWorker(options = {}) {
   };
   return {
     async fetch(request, env, _ctx) {
+      const path = new URL(request.url).pathname;
+      const ownerOnly = path === '/api/shield/audit' || path === '/api/shield/research';
+      if (ownerOnly) {
+        const ownerKey = options.ownerKey ?? env.OWNERCUSTOM_KEY ?? env.DOOZ_SHIELD_OWNER_KEY ?? '';
+        // This guard intentionally runs before ShieldService/routes.js.
+        if (!isOwnerRequest(request, { OWNERCUSTOM_KEY: ownerKey })) {
+          return jsonResponse({ error: 'unauthorized', code: 'owner' }, 401);
+        }
+      }
       const current = await init(env);
       return current.handle(request);
     },

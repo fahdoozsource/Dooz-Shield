@@ -328,4 +328,14 @@
     <string name="server_brain_hide_findings">Hide server findings</string>
     <string name="server_brain_show_findings">Show server findings (%1$d)</string>
     <string name="server_brain_recommendations">Recommendations</string>
+    <string name="update_available_title">Update available</string>
+    <string name="update_available_description">A new Dooz Shield app version or brain update is available.</string>
+    <string name="update_version_format">Version: %1$s</string>
+    <string name="update_download">Download update</string>
+    <string name="update_dismiss">Not now</string>
+    <string name="update_brain_notes">Shield brain notes</string>
+    <string name="threats_title">Threat intelligence</string>
+    <string name="threats_description">Localized threats from the Dooz Shield research feed.</string>
+    <string name="threats_refresh">Refresh threats</string>
+    <string name="threats_empty">No threats are available right now.</string>
 </resources>

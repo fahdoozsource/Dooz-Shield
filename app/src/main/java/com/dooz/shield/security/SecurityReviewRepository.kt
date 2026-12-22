@@ -41,6 +41,7 @@ class SecurityReviewRepository @Inject constructor(
     private val saqrAgent: SaqrAgent,
     private val apkInspector: ApkInspector,
     private val androidScanner: AndroidSecurityScanner,
+    private val apkPartExtractor: ApkPartExtractor = ApkPartExtractor(),
     private val linkNetworkInspector: LinkNetworkInspector = LinkNetworkInspector(),
     private val externalSandboxClient: ExternalSandboxClient = VirusTotalSandboxClient(),
     private val shieldBrainClient: ShieldBrainClient = DoozShieldBrainClient(),
@@ -160,31 +161,37 @@ class SecurityReviewRepository @Inject constructor(
         appKey: String?,
     ): SecurityScanResult = withContext(Dispatchers.IO) {
         val fileName = displayName(uri)
-        val read = readApkBytes(uri, DoozShieldBrainClient.MAX_FILE_BYTES.toLong())
-        val readError = read.error
-        if (readError != null) {
-            val localError = errorResult(
-                fileName,
-                readError,
-                if (readError == "APK_FILE_TOO_LARGE") Verdict.DEFERRED else Verdict.ERROR,
-            )
+        val input = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (_: Exception) {
+            null
+        }
+        if (input == null) {
             return@withContext serverErrorResult(
-                localError,
-                if (readError == "APK_FILE_TOO_LARGE") "BRAIN_FILE_SIZE_INVALID" else "APK_READ_ERROR",
+                errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
+                "APK_READ_ERROR",
             )
         }
-        val bytes = read.bytes ?: return@withContext serverErrorResult(
-            errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
-            "APK_READ_ERROR",
-        )
-        // Inspect and upload the same bounded byte snapshot; do not reopen the
-        // document provider and risk scanning different bytes.
-        val local = scanApkSnapshot(fileName, bytes)
+        val parts = try {
+            input.use { apkPartExtractor.extract(it, fileName) }
+        } catch (error: ApkExtractionException) {
+            return@withContext serverErrorResult(
+                errorResult(fileName, error.code, Verdict.ERROR),
+                error.code,
+            )
+        } catch (_: Exception) {
+            return@withContext serverErrorResult(
+                errorResult(fileName, "APK_READ_ERROR", Verdict.ERROR),
+                "APK_READ_ERROR",
+            )
+        }
+        val local = sampledApkResult(parts)
         return@withContext try {
-            val brain = shieldBrainClient.scanFile(
+            // The hash and only bounded parts leave the device. No full APK,
+            // content URI, temporary APK file, or executable payload is sent.
+            val brain = shieldBrainClient.scanApk(
+                parts = parts,
                 baseUrl = baseUrl,
-                bytes = bytes,
-                fileName = fileName,
                 appKey = appKey,
             )
             serverResult(local, brain)
@@ -351,6 +358,24 @@ class SecurityReviewRepository @Inject constructor(
         )
     }
 
+    private fun sampledApkResult(parts: ApkScanParts): SecurityScanResult = SecurityScanResult(
+        kind = ScanKind.APK,
+        subject = parts.fileName,
+        report = AgentReport(
+            agentId = AgentId.SAQR,
+            verdict = Verdict.DEFERRED,
+            action = "REVIEW",
+            confidence = 0.35f,
+            evidence = listOf("APK_SAMPLED_LOCAL_PARTS", "APK_STATIC_EXECUTION_REQUIRED"),
+        ),
+        details = listOf(
+            ScanDetail(text(R.string.detail_file_size), context.getString(R.string.detail_bytes, parts.sizeBytes)),
+            ScanDetail(text(R.string.detail_sha256), parts.sha256),
+            ScanDetail(text(R.string.detail_zip_entries), parts.entryCount.toString()),
+            ScanDetail(text(R.string.detail_apk_scope), text(R.string.detail_apk_static_scope)),
+        ),
+    )
+
     suspend fun scanInstalledApps() = androidScanner.scanInstalledApps()
 
     fun openAppSettings(packageName: String) = androidScanner.openAppSettings(packageName)
@@ -381,7 +406,8 @@ class SecurityReviewRepository @Inject constructor(
             },
             sha256 = brain.sha256,
             size = brain.size,
-            scope = brain.meta?.optString("scope")?.takeIf { value -> value.isNotBlank() },
+            scope = brain.meta?.optString("scope")?.takeIf { value -> value.isNotBlank() }
+                ?: if (brain.sampled) "client-sampled-apk" else null,
         )
         return local.copy(
             subject = brain.subject.ifBlank { local.subject },
@@ -391,7 +417,11 @@ class SecurityReviewRepository @Inject constructor(
                 action = if (verdict == Verdict.MALICIOUS) "WARN" else "REVIEW",
                 confidence = 0.5f,
                 evidence = (
-                    local.report.evidence + "SERVER_BRAIN_RESULT" + brain.findings.map { it.key }
+                    local.report.evidence + listOf("SERVER_BRAIN_RESULT") +
+                        listOfNotNull(
+                            if (brain.sampled) "APK_SAMPLED_RESULT" else null,
+                            if (brain.partial) "APK_PARTIAL_RESULT" else null,
+                        ) + brain.findings.map { it.key }
                     ).distinct(),
             ),
             source = ScanSource.SERVER_BRAIN,

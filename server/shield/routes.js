@@ -7,11 +7,15 @@ import {
   decodeBase64,
   jsonResponse,
   readJson,
+  sanitizeFileName,
   shieldError,
 } from './contract.js';
 import { MemoryShieldStore } from './store.js';
 import { analyzeFile, analyzeUrl, probeUrl } from './scanners.js';
 import { runResearch } from './researcher.js';
+import { parseApkParts } from './v2/routes.js';
+import { scanApkParts } from './v2/fileScanner.js';
+import { versionPayload } from './v2/version.js';
 
 function requestKey(request) {
   return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
@@ -56,7 +60,10 @@ export class ShieldService {
     allowLiveProbe = false,
     fetchImpl = globalThis.fetch,
     researchSources = undefined,
-    rateLimiter = new RateLimiter(),
+    rateLimiter = new RateLimiter(20, 60 * 60 * 1000),
+    probeRateLimiter = new RateLimiter(10, 60 * 60 * 1000),
+    versionOptions = {},
+    env = {},
   } = {}) {
     this.store = store;
     this.appKey = appKey;
@@ -65,6 +72,9 @@ export class ShieldService {
     this.fetchImpl = fetchImpl;
     this.researchSources = researchSources;
     this.rateLimiter = rateLimiter;
+    this.probeRateLimiter = probeRateLimiter;
+    this.versionOptions = versionOptions;
+    this.env = env;
   }
 
   async init() {
@@ -74,7 +84,9 @@ export class ShieldService {
   authorized(request, owner = false) {
     const expected = owner ? this.ownerKey : this.appKey;
     if (!expected) return !owner;
-    const supplied = request.headers.get('x-app-key') || '';
+    // Owner credentials and app credentials are deliberately separate.
+    const header = owner ? 'x-owner-key' : 'x-app-key';
+    const supplied = request.headers.get(header) || '';
     return constantTimeEqual(supplied, expected);
   }
 
@@ -85,7 +97,13 @@ export class ShieldService {
   }
 
   requireScanRate(request) {
-    if (!this.rateLimiter.check(`${requestKey(request)}:${this.appKey ? 'keyed' : 'public'}`)) {
+    if (!this.rateLimiter.check(requestKey(request))) {
+      throw new ShieldError('RATE_LIMITED', 429);
+    }
+  }
+
+  requireProbeRate(request) {
+    if (!this.probeRateLimiter.check(requestKey(request))) {
       throw new ShieldError('RATE_LIMITED', 429);
     }
   }
@@ -94,6 +112,11 @@ export class ShieldService {
     const url = new URL(request.url);
     const path = url.pathname;
     try {
+      if (path === '/api/version' && request.method === 'GET') {
+        const payload = await versionPayload(this.env, this.versionOptions);
+        if (payload?.ok === false) return jsonResponse({ ok: false, reason: 'unavailable' }, 503);
+        return jsonResponse(payload);
+      }
       if (path === '/api/shield/status' && request.method === 'GET') {
         const status = await this.store.getStatus();
         return jsonResponse({
@@ -137,6 +160,7 @@ export class ShieldService {
         const rules = await this.store.listRules();
         const result = analyzeUrl(data.url, { rules });
         if (data.probe === true) {
+          this.requireProbeRate(request);
           if (data.consent !== true) throw new ShieldError('NETWORK_CONSENT_REQUIRED', 403);
           const probe = await probeUrl(data.url, {
             fetchImpl: this.fetchImpl,
@@ -170,6 +194,16 @@ export class ShieldService {
         const result = await analyzeFile(bytes, data.name, { rules: await this.store.listRules() });
         const saved = await this.store.saveReport(result);
         return jsonResponse(saved, 201);
+      }
+      if (path === '/api/shield/scan-apk' && request.method === 'POST') {
+        this.requireAuth(request);
+        this.requireScanRate(request);
+        const data = await readJson(request);
+        const parts = parseApkParts(data);
+        const name = sanitizeFileName(data.name || 'file');
+        const result = await scanApkParts(parts, name, { rules: await this.store.listRules() });
+        const saved = await this.store.saveReport(result);
+        return jsonResponse(saved);
       }
       if (path === '/api/shield/research' && request.method === 'POST') {
         this.requireAuth(request, true);

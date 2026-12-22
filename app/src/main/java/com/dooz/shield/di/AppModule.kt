@@ -7,6 +7,7 @@ import com.dooz.shield.agents.DerAgent
 import com.dooz.shield.agents.KashefAgent
 import com.dooz.shield.agents.PurifierAgent
 import com.dooz.shield.agents.SaqrAgent
+import com.dooz.shield.BuildConfig
 import com.dooz.shield.common.Agent
 import com.dooz.shield.common.TimelineSink
 import com.dooz.shield.core.manager.EventBus
@@ -20,6 +21,8 @@ import com.dooz.shield.data.ShieldDatabase
 import com.dooz.shield.security.DoozShieldBrainClient
 import com.dooz.shield.security.ExternalSandboxClient
 import com.dooz.shield.security.ShieldBrainClient
+import com.dooz.shield.security.SharedPreferencesShieldUpdateStore
+import com.dooz.shield.security.ShieldUpdateChecker
 import com.dooz.shield.security.VirusTotalSandboxClient
 import dagger.Module
 import dagger.Provides
@@ -51,6 +54,17 @@ object AppModule {
     fun provideShieldBrainClient(
         impl: DoozShieldBrainClient,
     ): ShieldBrainClient = impl
+
+    @Provides
+    @Singleton
+    fun provideShieldUpdateChecker(
+        client: ShieldBrainClient,
+        store: SharedPreferencesShieldUpdateStore,
+    ): ShieldUpdateChecker = ShieldUpdateChecker(
+        client = client,
+        store = store,
+        currentVersion = BuildConfig.VERSION_NAME,
+    )
 
     @Provides
     @Singleton

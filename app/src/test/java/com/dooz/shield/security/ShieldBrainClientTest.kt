@@ -114,6 +114,62 @@ class ShieldBrainClientTest {
         }
     }
 
+    @Test
+    fun parsesProductionVerdictEvidenceSamplingAndVersion() {
+        val result = DoozShieldBrainClient.parseResult(
+            JSONObject(
+                """
+                {
+                  "subject":"large.apk","kind":"file","verdict":"dangerous","score":80,
+                  "attack_types":[{"id":"trojan","ar":"تروجان","en":"Trojan"}],
+                  "evidence":[{"key":"shell-exec","weight":80,"detail":"exec","ar":"أمر","en":"command"}],
+                  "recommendations":[{"ar":"لا تثبّت","en":"Do not install"}],
+                  "meta":{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sampled":true,"partial":true,"size":9000000},
+                  "agent_text":{"threat_ar":"خطر","threat_en":"risk"}
+                }
+                """.trimIndent(),
+            ),
+        )!!
+        assertEquals("MALICIOUS", result.verdict)
+        assertEquals(Verdict.MALICIOUS, result.toAppVerdict())
+        assertEquals(Severity.CRITICAL, result.toAppSeverity())
+        assertTrue(result.sampled)
+        assertTrue(result.partial)
+        assertEquals(9_000_000L, result.size ?: -1L)
+        assertEquals("trojan", result.attackTypes.single().id)
+
+        val version = DoozShieldBrainClient.parseVersion(
+            JSONObject(
+                "{\"brain\":{\"version\":\"2.1.0\",\"updated_at\":\"2026-12-21\",\"notes_ar\":[\"تحديث\"],\"notes_en\":[\"Update\"]},\"app\":{\"version\":\"v2.0.0\",\"publishedAt\":\"2026-12-20T00:00:00Z\",\"apkUrl\":\"https://github.com/fahdoozsource/app-fix-phone/releases/download/apk-latest/app-debug.apk\"}}",
+            ),
+        )!!
+        assertEquals("2.1.0", version.brainVersion)
+        assertEquals(listOf("Update"), version.brainNotesEn)
+        assertEquals("v2.0.0", version.app?.version)
+    }
+
+    @Test
+    fun apkPartsContainOnlyBoundedSamplesAndNoFullFileField() {
+        val parts = ApkScanParts(
+            fileName = "large.apk",
+            sizeBytes = 20L * 1024L * 1024L,
+            sha256 = "a".repeat(64),
+            entries = listOf("AndroidManifest.xml", "classes.dex"),
+            entryCount = 2,
+            manifest = "android.permission.SEND_SMS".toByteArray(),
+            dex = listOf(ApkScanPart("classes.dex", "dex".toByteArray())),
+            certs = listOf(ApkScanPart("META-INF/CERT.RSA", "cert".toByteArray())),
+        )
+        val json = parts.toJson()
+        assertEquals("large.apk", json.optString("name"))
+        assertEquals(1, json.optJSONArray("dex").length())
+        assertEquals(1, json.optJSONArray("certs").length())
+        assertTrue(json.optString("content").isEmpty())
+        assertTrue(json.optString("contentBase64").isEmpty())
+        assertTrue(json.optString("apk").isEmpty())
+        assertTrue(json.optBoolean("partial"))
+    }
+
     private fun readLine(input: InputStream): String? {
         val output = ByteArrayOutputStream()
         while (true) {

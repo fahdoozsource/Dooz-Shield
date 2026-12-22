@@ -148,7 +148,7 @@ async function scanFile() {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const report = await api('/api/shield/scan-file', {
-      method: 'POST', body: JSON.stringify({ name: file.name, contentBase64: toBase64(bytes) }),
+      method: 'POST', body: JSON.stringify({ name: file.name, content: toBase64(bytes) }),
     });
     renderResult(report);
     await refreshHistory();

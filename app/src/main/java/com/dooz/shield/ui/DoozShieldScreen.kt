@@ -1,5 +1,8 @@
 package com.dooz.shield.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -65,6 +69,9 @@ import com.dooz.shield.security.AppCategory
 import com.dooz.shield.security.ExternalAnalysisPolicy
 import com.dooz.shield.security.ExternalErrorPolicy
 import com.dooz.shield.security.PermissionReviewPolicy
+import com.dooz.shield.security.ShieldBrainThreat
+import com.dooz.shield.security.ShieldUpdateSnapshot
+import java.util.Locale
 
 private enum class ShieldTab {
     HOME,
@@ -79,6 +86,9 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
     val appScan by viewModel.appScan.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val error by viewModel.error.collectAsState()
+    val update by viewModel.update.collectAsState()
+    val threats by viewModel.threats.collectAsState()
+    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(ShieldTab.HOME) }
     var link by rememberSaveable { mutableStateOf("") }
     var networkConsent by rememberSaveable { mutableStateOf(false) }
@@ -176,8 +186,17 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
         when (selectedTab) {
             ShieldTab.HOME -> HomeContent(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
+                update = update,
+                threats = threats,
                 onOpenScan = { selectedTab = ShieldTab.SCAN },
                 onOpenApps = { selectedTab = ShieldTab.APPS },
+                onDownload = { url ->
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                },
+                onDismissUpdate = viewModel::dismissUpdate,
+                onRefreshThreats = viewModel::refreshThreats,
             )
             ShieldTab.SCAN -> ScanContent(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -263,8 +282,13 @@ fun DoozShieldScreen(viewModel: ShieldViewModel) {
 @Composable
 private fun HomeContent(
     modifier: Modifier,
+    update: ShieldUpdateSnapshot,
+    threats: List<ShieldBrainThreat>,
     onOpenScan: () -> Unit,
     onOpenApps: () -> Unit,
+    onDownload: (String) -> Unit,
+    onDismissUpdate: () -> Unit,
+    onRefreshThreats: () -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -272,6 +296,8 @@ private fun HomeContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { HeroCard() }
+        item { UpdateCard(update = update, onDownload = onDownload, onDismiss = onDismissUpdate) }
+        item { ThreatsCard(threats = threats, onRefresh = onRefreshThreats) }
         item {
             SectionCard(
                 title = stringResource(R.string.home_actions_title),
@@ -423,6 +449,63 @@ private fun AppsContent(
             }
         }
         item { LimitationsCard() }
+    }
+}
+
+@Composable
+private fun UpdateCard(
+    update: ShieldUpdateSnapshot,
+    onDownload: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val arabic = Locale.getDefault().language == "ar"
+    val notes = if (arabic) update.brainNotesAr else update.brainNotesEn
+    if (!update.updateAvailable && notes.isEmpty()) return
+    SectionCard(
+        title = stringResource(R.string.update_available_title),
+        description = stringResource(R.string.update_available_description),
+    ) {
+        if (update.updateAvailable) {
+            Text(stringResource(R.string.update_version_format, update.appVersion))
+            Button(onClick = { onDownload(update.apkUrl) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.update_download))
+            }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.update_dismiss)) }
+        }
+        if (notes.isNotEmpty()) {
+            Text(stringResource(R.string.update_brain_notes), fontWeight = FontWeight.Bold)
+            notes.forEach { note -> Text(note, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun ThreatsCard(
+    threats: List<ShieldBrainThreat>,
+    onRefresh: () -> Unit,
+) {
+    val arabic = Locale.getDefault().language == "ar"
+    SectionCard(
+        title = stringResource(R.string.threats_title),
+        description = stringResource(R.string.threats_description),
+    ) {
+        OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.threats_refresh))
+        }
+        if (threats.isEmpty()) {
+            Text(stringResource(R.string.threats_empty), style = MaterialTheme.typography.bodySmall)
+        } else {
+            threats.take(5).forEach { threat ->
+                val title = if (arabic) threat.titleAr.ifBlank { threat.title } else threat.titleEn.ifBlank { threat.title }
+                val what = if (arabic) threat.whatAr.ifBlank { threat.what } else threat.whatEn.ifBlank { threat.what }
+                val defense = if (arabic) threat.defenseAr.ifBlank { threat.defense } else threat.defenseEn.ifBlank { threat.defense }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, fontWeight = FontWeight.Bold)
+                    if (what.isNotBlank()) Text(what, style = MaterialTheme.typography.bodySmall)
+                    if (defense.isNotBlank()) Text(defense, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 
