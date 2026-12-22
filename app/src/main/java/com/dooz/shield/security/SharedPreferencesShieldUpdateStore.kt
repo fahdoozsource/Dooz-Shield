@@ -1,13 +1,16 @@
 package com.dooz.shield.security
 
 import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Stores update metadata only; no app key, URL probe, file, or threat content. */
 @Singleton
-class SharedPreferencesShieldUpdateStore @Inject constructor(context: Context) : ShieldUpdateStore {
+class SharedPreferencesShieldUpdateStore @Inject constructor(
+    @ApplicationContext context: Context,
+) : ShieldUpdateStore {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     override suspend fun get(): ShieldUpdateSnapshot = ShieldUpdateSnapshot(
